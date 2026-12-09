@@ -1,0 +1,79 @@
+package chat
+
+import (
+	"context"
+
+	"github.com/thegriglat/meshirc/internal/model"
+)
+
+// EventType enumerates events the backend pushes to the UI.
+type EventType int
+
+const (
+	EvMessage  EventType = iota // Msg is set: new message (live or from history sync)
+	EvNotice                    // Buffer ("" = status buffer) + Text: informational line
+	EvError                     // Buffer + Text: error line
+	EvJoined                    // Buffer: channel joined (open a buffer)
+	EvParted                    // Buffer: channel left (close the buffer)
+	EvDMOpened                  // Buffer ("@peer") + Text (nick): DM buffer should exist
+	EvPeers                     // Buffer + Count: topic peers changed; Buffer "" = total connected
+	EvNick                      // Text: own nick changed
+	EvTransfer                  // Buffer + Text: file transfer progress / completion line
+)
+
+// Event is pushed from the backend to the UI.
+type Event struct {
+	Type   EventType
+	Buffer string
+	Text   string
+	Count  int
+	Msg    *model.Message
+}
+
+// Backend is everything the UI needs. Implemented by *Client; the TUI
+// tests use a fake. All methods are safe for concurrent use; long
+// operations (file transfer) return quickly and report via events.
+//
+// Buffer naming: "#chan" for channels, "@<peerID>" for DMs, "" for status.
+type Backend interface {
+	Events() <-chan Event
+
+	Nick() string
+	SetNick(nick string) error
+	SelfID() string
+
+	// Join joins a channel. secret "" = public channel.
+	Join(ctx context.Context, channel, secret string) error
+	// Create joins a new private channel with a random secret and returns
+	// its invite link.
+	Create(ctx context.Context, channel string) (link string, err error)
+	// JoinLink joins via a meshirc:// invite link.
+	JoinLink(ctx context.Context, link string) error
+	Part(channel string) error
+	Channels() []model.Channel
+	// InviteLink returns the invite link of a joined channel.
+	InviteLink(channel string) (string, error)
+	// Invite sends the channel invite link to a nick or peer ID by DM.
+	Invite(ctx context.Context, target, channel string) error
+
+	// Send sends text (kind text or action) to a buffer (#chan or @peer).
+	Send(ctx context.Context, buffer, kind, text string) error
+	// Msg sends a DM to a nick or peer ID; returns the DM buffer name.
+	Msg(ctx context.Context, target, text string) (buffer string, err error)
+
+	// Share encrypts and publishes a local file to a channel.
+	Share(ctx context.Context, buffer, path string) error
+	// Get downloads a shared file (CID or unique CID prefix from buffer) into
+	// dir ("" = default download dir). Progress/result come as EvTransfer.
+	Get(ctx context.Context, buffer, cidOrPrefix, dir string) error
+
+	// History returns cached messages of a buffer, oldest→newest (see
+	// store.Messages for semantics of before; zero = latest).
+	History(buffer string, limit int, beforeUnixNano int64) ([]model.Message, error)
+	// Who lists nicks known to be in a channel (topic peers), "nick·abcd".
+	Who(channel string) []string
+	// NickOf returns the display nick for a peer id.
+	NickOf(peerID string) string
+
+	Close() error
+}
