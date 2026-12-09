@@ -28,6 +28,7 @@ const (
 	CmdShare                   // Path (~ expanded)
 	CmdGet                     // CID, Dir (~ expanded, "" = default)
 	CmdWho                     // Channel ("" = current buffer)
+	CmdID                      // show own ID card
 	CmdPeers
 	CmdHelp
 	CmdQuit
@@ -66,6 +67,9 @@ var helpLines = []string{
 	"  /msg nick text          direct message (opens a @ buffer)",
 	"  /me text                action",
 	"  /invite nick [#chan]    send an invite link by DM",
+	"  /invite age1…|meshirc://id/… [#chan]",
+	"                          make an addressed link to pass on yourself",
+	"  /id                     show your ID card (for others' /invite)",
 	"  /link [#chan]           show the channel invite link",
 	"  /share path             share a file to the current channel",
 	"  /get <cid|prefix> [dir] download a shared file",
@@ -155,8 +159,10 @@ func ParseCommand(line string) (Command, error) {
 		return Command{Kind: CmdMe, Text: text}, nil
 
 	case "invite":
+		// The target is passed verbatim: a nick, peer ID, age recipient
+		// (age1…) or ID card (meshirc://id/…); never normalised.
 		if len(args) < 1 || len(args) > 2 {
-			return Command{}, usage("/invite target [#chan]")
+			return Command{}, usage("/invite nick|age1…|meshirc://id/… [#chan]")
 		}
 		c := Command{Kind: CmdInvite, Target: args[0]}
 		if len(args) == 2 {
@@ -186,6 +192,11 @@ func ParseCommand(line string) (Command, error) {
 		}
 		return Command{Kind: CmdGet, CID: cid, Dir: dir}, nil
 
+	case "id":
+		if len(args) != 0 {
+			return Command{}, usage("/id")
+		}
+		return Command{Kind: CmdID}, nil
 	case "peers":
 		return Command{Kind: CmdPeers}, nil
 	case "help", "h", "?":
