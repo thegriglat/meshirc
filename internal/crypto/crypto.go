@@ -1,5 +1,5 @@
 // Package crypto implements channel key derivation and symmetric encryption
-// of messages and files. Everything here is pure and deterministic given the
+// of messages (XChaCha20-Poly1305 AEAD) and files (age format). Everything here is pure and deterministic given the
 // inputs (except nonces), so it is unit-testable without a network.
 package crypto
 
@@ -42,21 +42,33 @@ func Open(key [KeySize]byte, sealed, ad []byte) ([]byte, error) {
 	panic("TODO")
 }
 
-// NewEncryptReader returns a reader yielding the encrypted form of src.
-// Format (STREAM construction, like age):
+// Files use the standard age format (filippo.io/age, https://age-encryption.org/v1)
+// so we do not invent a file encryption scheme. age needs a recipient that
+// wraps the random per-file key; channels have a symmetric secret, so we use
+// a small custom recipient/identity pair:
 //
-//	header: magic "MIRCF1" || 16-byte random salt
-//	chunks: XChaCha20-Poly1305 over 64 KiB plaintext chunks; the per-file key
-//	        is HKDF(key, salt); nonce = 23-byte big-endian counter || last flag
-//	        (0x01 for the final chunk, else 0x00).
+//	stanza type "meshirc-psk", no args,
+//	body = XChaCha20-Poly1305(FileKey, nonce=24 random bytes, fileKey),
+//	encoded as nonce || ciphertext.
 //
-// The final chunk may be empty (for empty input or exact multiples of 64 KiB).
+// The payload (STREAM, 64 KiB chunks, truncation detection) is age's own.
+// PSKRecipient / PSKIdentity implement age.Recipient / age.Identity.
+
+// PSKRecipient wraps age file keys with a channel FileKey.
+type PSKRecipient struct{ Key [KeySize]byte }
+
+// PSKIdentity unwraps "meshirc-psk" stanzas with a channel FileKey.
+type PSKIdentity struct{ Key [KeySize]byte }
+
+// NewEncryptReader returns a reader yielding the age-encrypted form of src
+// (runs age.Encrypt in a goroutine over an io.Pipe; errors surface on Read).
 func NewEncryptReader(key [KeySize]byte, src io.Reader) (io.Reader, error) {
 	panic("TODO")
 }
 
-// NewDecryptReader reverses NewEncryptReader. Reads return an error on any
-// tampering, reordering or truncation (missing final chunk).
+// NewDecryptReader reverses NewEncryptReader using age.Decrypt with
+// PSKIdentity. Reads fail on tampering or truncation; a wrong key fails
+// immediately with an error wrapping *age.NoIdentityMatchError.
 func NewDecryptReader(key [KeySize]byte, src io.Reader) (io.Reader, error) {
 	panic("TODO")
 }

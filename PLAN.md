@@ -16,7 +16,7 @@
 | Сообщения | Тело (JSON `model.Body`) шифруется XChaCha20-Poly1305 ключом msg, кладётся в запись журнала |
 | История | Свой append-only Merkle-DAG журнал (`internal/mlog`), блоки в IPFS, подписи авторов. Редактирования/удаления нет |
 | Синхронизация | Новая запись рассылается целиком через gossipsub; пропуски докачиваются по `prev` через bitswap |
-| Файлы | Шифрование потоком (STREAM, чанки 64 KiB) ключом file → UnixFS в IPFS → в канал уходит запись с CID |
+| Файлы | Стандартный формат age (filippo.io/age) с получателем `meshirc-psk` на ключе file → UnixFS в IPFS → в канал уходит запись с CID |
 | Хранение файлов | Участники авто-скачивают файлы своих каналов ≤ 50 MB (блоки остаются в локальном блоксторе) |
 | Личка | Прямой libp2p-стрим `/meshirc/dm/1.0.0` (Noise = E2E), только онлайн |
 | Приглашения | `meshirc://join/<chan>?k=<secret>&p=<peerID>`, `/invite nick` шлёт ссылку в личку |
@@ -83,7 +83,7 @@ Payload по `/meshirc/dm/1.0.0` = JSON `model.Body` (kind text/action/invite).
 ### Фаза 1 — параллельно, каждый агент в своём worktree
 | Агент | Пакеты | Проверка |
 |---|---|---|
-| A | `crypto`, `invite` | unit-тесты: векторы, roundtrip, порча/обрезка/перестановка чанков, разбор ссылок |
+| A | `crypto`, `invite` | unit-тесты: векторы, roundtrip, файлы через age: чужой ключ, порча, обрезка; разбор ссылок |
 | B | `mlog` (+ `MemState`, `MemBlockStore` для тестов) | unit-тесты: append/ingest, ветвление и слияние голов, подделка подписи, чужой log id, maxDepth, повторный Sync |
 | C | `node` | тест: два узла в одном процессе (NoDHT, без mDNS, прямой Connect по адресу): gossipsub, блоки через bitswap, файл через AddFile/GetFile, DM |
 | D | `store` | unit-тесты всех методов, повторное открытие БД |
