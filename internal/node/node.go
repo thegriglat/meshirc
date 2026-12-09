@@ -1,17 +1,42 @@
 // Package node wraps everything network-related into one object: a libp2p
 // host (persistent identity, NAT traversal, relay, hole punching), a dual
 // Kademlia DHT on the public IPFS network, mDNS for the LAN, gossipsub, an
-// embedded IPFS peer (ipfs-lite, persistent datastore) and a direct-message
+// embedded IPFS peer (bitswap + UnixFS on a persistent datastore) and a direct-message
 // stream protocol.
 package node
 
 import (
 	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
 	"io"
+	"os"
+	"path/filepath"
+	"sort"
+	"sync"
+	"sync/atomic"
+	"time"
 
+	"github.com/ipfs/boxo/ipns"
 	"github.com/ipfs/go-cid"
+	leveldb "github.com/ipfs/go-ds-leveldb"
+	"github.com/libp2p/go-libp2p"
+	dht "github.com/libp2p/go-libp2p-kad-dht"
+	dual "github.com/libp2p/go-libp2p-kad-dht/dual"
+	pubsub "github.com/libp2p/go-libp2p-pubsub"
+	record "github.com/libp2p/go-libp2p-record"
 	"github.com/libp2p/go-libp2p/core/crypto"
+	"github.com/libp2p/go-libp2p/core/host"
+	"github.com/libp2p/go-libp2p/core/network"
 	"github.com/libp2p/go-libp2p/core/peer"
+	"github.com/libp2p/go-libp2p/core/routing"
+	"github.com/libp2p/go-libp2p/p2p/discovery/mdns"
+	drouting "github.com/libp2p/go-libp2p/p2p/discovery/routing"
+	dutil "github.com/libp2p/go-libp2p/p2p/discovery/util"
+	"github.com/libp2p/go-libp2p/p2p/net/connmgr"
+	ma "github.com/multiformats/go-multiaddr"
+	manet "github.com/multiformats/go-multiaddr/net"
 
 	"github.com/thegriglat/meshirc/internal/mlog"
 )
@@ -19,11 +44,17 @@ import (
 // DMProtocol is the libp2p protocol id for direct messages.
 const DMProtocol = "/meshirc/dm/1.0.0"
 
+// MaxDirectSize is the maximum payload size of one direct message.
+const MaxDirectSize = 64 << 10
+
+// mdnsServiceName is the mDNS service tag used to find LAN peers.
+const mdnsServiceName = "meshirc"
+
 // Config configures a Node.
 type Config struct {
 	DataDir    string          // identity.key, ipfs datastore live here
 	ListenPort int             // TCP+QUIC port; 0 = random
-	Bootstrap  []peer.AddrInfo // nil = ipfs-lite DefaultBootstrapPeers()
+	Bootstrap  []peer.AddrInfo // nil = default public IPFS bootstrap peers
 	NoMDNS     bool
 	NoDHT      bool // tests: no public network at all
 }
@@ -52,47 +83,485 @@ type Topic interface {
 
 // Node is the running network stack.
 type Node struct {
-	// TODO: fields
+	cfg    Config
+	ctx    context.Context // lives until Close
+	cancel context.CancelFunc
+
+	priv crypto.PrivKey
+	ds   *leveldb.Datastore
+	host host.Host
+	dht  *dual.DHT // nil when NoDHT
+	ps   *pubsub.PubSub
+	ipfs *ipfsPeer
+	mdns mdns.Service // nil when NoMDNS
+
+	direct chan DirectMsg
+
+	bg sync.WaitGroup // background goroutines that may touch DHT/datastore
+
+	mu       sync.Mutex
+	closed   bool
+	dmWG     sync.WaitGroup // in-flight DM stream handlers
+	topics   map[*topic]struct{}
+	closeErr error
 }
 
 // New starts the node: loads or creates DataDir/identity.key (Ed25519),
 // opens a persistent datastore under DataDir/ipfs, starts host, DHT,
-// gossipsub (StrictSign), ipfs-lite, mDNS, bootstraps in the background.
-func New(ctx context.Context, cfg Config) (*Node, error) {
-	panic("TODO")
+// gossipsub (StrictSign), IPFS (bitswap), mDNS, bootstraps in the background.
+func New(ctx context.Context, cfg Config) (n *Node, err error) {
+	if cfg.DataDir == "" {
+		return nil, errors.New("node: DataDir is required")
+	}
+	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
+		return nil, fmt.Errorf("node: data dir: %w", err)
+	}
+	priv, err := loadOrCreateIdentity(filepath.Join(cfg.DataDir, "identity.key"))
+	if err != nil {
+		return nil, err
+	}
+	ds, err := leveldb.NewDatastore(filepath.Join(cfg.DataDir, "ipfs"), nil)
+	if err != nil {
+		return nil, fmt.Errorf("node: open datastore: %w", err)
+	}
+
+	// The node's own lifetime is independent of ctx (which only bounds
+	// startup); everything long-lived hangs off nctx and stops on Close.
+	nctx, cancel := context.WithCancel(context.Background())
+	n = &Node{
+		cfg:    cfg,
+		ctx:    nctx,
+		cancel: cancel,
+		priv:   priv,
+		ds:     ds,
+		direct: make(chan DirectMsg, 64),
+		topics: make(map[*topic]struct{}),
+	}
+	defer func() {
+		if err != nil {
+			_ = n.Close()
+		}
+	}()
+
+	bootstrap := cfg.Bootstrap
+	if bootstrap == nil && !cfg.NoDHT {
+		bootstrap = defaultBootstrapPeers()
+	}
+
+	cm, err := connmgr.NewConnManager(100, 400, connmgr.WithGracePeriod(time.Minute))
+	if err != nil {
+		return nil, fmt.Errorf("node: connmgr: %w", err)
+	}
+
+	listen, err := listenAddrs(cfg.ListenPort)
+	if err != nil {
+		return nil, err
+	}
+	opts := []libp2p.Option{
+		libp2p.Identity(priv),
+		libp2p.ListenAddrs(listen...),
+		libp2p.ConnectionManager(cm),
+		libp2p.EnableRelay(),
+		libp2p.EnableHolePunching(),
+	}
+	if !cfg.NoDHT {
+		var dhtPtr atomic.Pointer[dual.DHT]
+		opts = append(opts,
+			libp2p.NATPortMap(),
+			libp2p.EnableNATService(),
+			libp2p.Routing(func(h host.Host) (routing.PeerRouting, error) {
+				d, err := newDHT(h, ds, bootstrap)
+				if err != nil {
+					return nil, err
+				}
+				dhtPtr.Store(d)
+				n.dht = d
+				return d, nil
+			}),
+			libp2p.EnableAutoRelayWithPeerSource(relayPeerSource(&dhtPtr)),
+		)
+	}
+	h, err := libp2p.New(opts...)
+	if err != nil {
+		return nil, fmt.Errorf("node: libp2p: %w", err)
+	}
+	n.host = h
+
+	n.ps, err = pubsub.NewGossipSub(nctx, h,
+		pubsub.WithMessageSigning(true),
+		pubsub.WithStrictSignatureVerification(true),
+		pubsub.WithFloodPublish(true),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("node: gossipsub: %w", err)
+	}
+
+	var providers routing.ContentDiscovery
+	if n.dht != nil {
+		providers = n.dht
+	}
+	n.ipfs, err = newIPFS(nctx, ds, h, providers)
+	if err != nil {
+		return nil, fmt.Errorf("node: ipfs: %w", err)
+	}
+
+	h.SetStreamHandler(DMProtocol, n.handleDM)
+
+	if !cfg.NoMDNS {
+		n.mdns = mdns.NewMdnsService(h, mdnsServiceName, mdnsNotifee{n})
+		if err := n.mdns.Start(); err != nil {
+			return nil, fmt.Errorf("node: mdns: %w", err)
+		}
+	}
+
+	if n.dht != nil {
+		n.bg.Add(1)
+		go func() {
+			defer n.bg.Done()
+			n.bootstrap(bootstrap)
+		}()
+	}
+	return n, nil
 }
 
-func (n *Node) ID() peer.ID               { panic("TODO") }
-func (n *Node) PrivKey() crypto.PrivKey   { panic("TODO") }
-func (n *Node) Addrs() []string           { panic("TODO") } // full multiaddrs incl. /p2p/<id>
-func (n *Node) ConnectedPeers() []peer.ID { panic("TODO") }
+// bootstrap connects to the bootstrap peers in parallel (best effort) and
+// then bootstraps the DHT.
+func (n *Node) bootstrap(peers []peer.AddrInfo) {
+	var wg sync.WaitGroup
+	for _, ai := range peers {
+		wg.Add(1)
+		go func(ai peer.AddrInfo) {
+			defer wg.Done()
+			ctx, cancel := context.WithTimeout(n.ctx, 30*time.Second)
+			defer cancel()
+			_ = n.host.Connect(ctx, ai)
+		}(ai)
+	}
+	wg.Wait()
+	if n.ctx.Err() == nil {
+		_ = n.dht.Bootstrap(n.ctx)
+	}
+}
 
-// Blocks exposes raw-block storage backed by the ipfs-lite blockservice
+func newDHT(h host.Host, ds *leveldb.Datastore, bootstrap []peer.AddrInfo) (*dual.DHT, error) {
+	return dual.New(h,
+		dual.DHTOption(dht.NamespacedValidator("pk", record.PublicKeyValidator{})),
+		dual.DHTOption(dht.NamespacedValidator("ipns", ipns.Validator{KeyBook: h.Peerstore()})),
+		dual.DHTOption(dht.Concurrency(10)),
+		dual.DHTOption(dht.Mode(dht.ModeAuto)),
+		dual.DHTOption(dht.Datastore(ds)),
+		dual.WanDHTOption(dht.BootstrapPeers(bootstrap...)),
+	)
+}
+
+// relayPeerSource feeds autorelay with candidates from the WAN DHT routing
+// table; public DHT servers often run the relay v2 service.
+func relayPeerSource(d *atomic.Pointer[dual.DHT]) func(ctx context.Context, num int) <-chan peer.AddrInfo {
+	return func(ctx context.Context, num int) <-chan peer.AddrInfo {
+		ch := make(chan peer.AddrInfo, num)
+		go func() {
+			defer close(ch)
+			dd := d.Load()
+			if dd == nil {
+				return
+			}
+			ps := dd.WAN.Host().Peerstore()
+			sent := 0
+			for _, p := range dd.WAN.RoutingTable().ListPeers() {
+				if sent >= num {
+					return
+				}
+				ai := ps.PeerInfo(p)
+				if len(ai.Addrs) == 0 {
+					continue
+				}
+				select {
+				case ch <- ai:
+					sent++
+				case <-ctx.Done():
+					return
+				}
+			}
+		}()
+		return ch
+	}
+}
+
+func listenAddrs(port int) ([]ma.Multiaddr, error) {
+	strs := []string{
+		fmt.Sprintf("/ip4/0.0.0.0/tcp/%d", port),
+		fmt.Sprintf("/ip4/0.0.0.0/udp/%d/quic-v1", port),
+		fmt.Sprintf("/ip6/::/tcp/%d", port),
+		fmt.Sprintf("/ip6/::/udp/%d/quic-v1", port),
+	}
+	out := make([]ma.Multiaddr, 0, len(strs))
+	for _, s := range strs {
+		a, err := ma.NewMultiaddr(s)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, nil
+}
+
+func loadOrCreateIdentity(path string) (crypto.PrivKey, error) {
+	b, err := os.ReadFile(path)
+	if err == nil {
+		k, err := crypto.UnmarshalPrivateKey(b)
+		if err != nil {
+			return nil, fmt.Errorf("node: parse %s: %w", path, err)
+		}
+		return k, nil
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("node: read identity: %w", err)
+	}
+	k, _, err := crypto.GenerateEd25519Key(rand.Reader)
+	if err != nil {
+		return nil, err
+	}
+	b, err = crypto.MarshalPrivateKey(k)
+	if err != nil {
+		return nil, err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return nil, fmt.Errorf("node: write identity: %w", err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		return nil, fmt.Errorf("node: write identity: %w", err)
+	}
+	return k, nil
+}
+
+func defaultBootstrapPeers() []peer.AddrInfo {
+	peers, _ := peer.AddrInfosFromP2pAddrs(dht.DefaultBootstrapPeers...)
+	return peers
+}
+
+type mdnsNotifee struct{ n *Node }
+
+func (m mdnsNotifee) HandlePeerFound(ai peer.AddrInfo) {
+	if ai.ID == m.n.host.ID() {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(m.n.ctx, 15*time.Second)
+		defer cancel()
+		_ = m.n.host.Connect(ctx, ai)
+	}()
+}
+
+func (n *Node) ID() peer.ID             { return n.host.ID() }
+func (n *Node) PrivKey() crypto.PrivKey { return n.priv }
+
+// Addrs returns full multiaddrs incl. /p2p/<id>, ordered public first, then
+// private (LAN), then loopback.
+func (n *Node) Addrs() []string {
+	addrs := n.host.Addrs()
+	rank := func(a ma.Multiaddr) int {
+		switch {
+		case manet.IsIPLoopback(a):
+			return 2
+		case manet.IsPrivateAddr(a):
+			return 1
+		default:
+			return 0
+		}
+	}
+	sort.SliceStable(addrs, func(i, j int) bool { return rank(addrs[i]) < rank(addrs[j]) })
+	suffix := "/p2p/" + n.host.ID().String()
+	out := make([]string, 0, len(addrs))
+	for _, a := range addrs {
+		out = append(out, a.String()+suffix)
+	}
+	return out
+}
+
+func (n *Node) ConnectedPeers() []peer.ID { return n.host.Network().Peers() }
+
+// Blocks exposes raw-block storage backed by the IPFS blockservice
 // (Get fetches from the network via bitswap if the block is missing).
-func (n *Node) Blocks() mlog.BlockStore { panic("TODO") }
+func (n *Node) Blocks() mlog.BlockStore { return blockStore{n} }
 
 // AddFile chunks r into a UnixFS DAG in IPFS and returns its root CID.
-func (n *Node) AddFile(ctx context.Context, r io.Reader) (cid.Cid, error) { panic("TODO") }
+func (n *Node) AddFile(ctx context.Context, r io.Reader) (cid.Cid, error) {
+	if err := ctx.Err(); err != nil {
+		return cid.Undef, err
+	}
+	c, err := n.ipfs.addFile(ctx, r)
+	if err != nil {
+		return cid.Undef, err
+	}
+	n.provide(c)
+	return c, nil
+}
+
+// provide announces c in the DHT in the background (best effort).
+func (n *Node) provide(c cid.Cid) {
+	if n.dht == nil {
+		return
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.closed {
+		return
+	}
+	n.bg.Add(1)
+	go func() {
+		defer n.bg.Done()
+		ctx, cancel := context.WithTimeout(n.ctx, 5*time.Minute)
+		defer cancel()
+		_ = n.dht.Provide(ctx, c, true)
+	}()
+}
 
 // GetFile returns a reader over a UnixFS file, fetching blocks as needed.
-func (n *Node) GetFile(ctx context.Context, c cid.Cid) (io.ReadCloser, error) { panic("TODO") }
-
-// Join subscribes to a gossipsub topic.
-func (n *Node) Join(topic string) (Topic, error) { panic("TODO") }
+func (n *Node) GetFile(ctx context.Context, c cid.Cid) (io.ReadCloser, error) {
+	return n.ipfs.getFile(ctx, c)
+}
 
 // Rendezvous advertises ns in the DHT and keeps looking up and connecting to
 // other peers advertising it, until ctx is cancelled. Non-blocking.
-func (n *Node) Rendezvous(ctx context.Context, ns string) { panic("TODO") }
+func (n *Node) Rendezvous(ctx context.Context, ns string) {
+	if n.dht == nil {
+		return
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.closed {
+		return
+	}
+	rctx, cancel := context.WithCancel(ctx)
+	stop := context.AfterFunc(n.ctx, cancel)
+	disc := drouting.NewRoutingDiscovery(n.dht)
+
+	n.bg.Add(2)
+	go func() {
+		defer n.bg.Done()
+		dutil.Advertise(rctx, disc, ns)
+	}()
+	go func() {
+		defer n.bg.Done()
+		defer stop()
+		defer cancel()
+		delays := []time.Duration{2 * time.Second, 5 * time.Second, 10 * time.Second}
+		for i := 0; ; i++ {
+			d := 30 * time.Second
+			if i < len(delays) {
+				d = delays[i]
+			}
+			select {
+			case <-rctx.Done():
+				return
+			case <-time.After(d):
+			}
+			n.findAndConnect(rctx, disc, ns)
+		}
+	}()
+}
+
+func (n *Node) findAndConnect(ctx context.Context, disc *drouting.RoutingDiscovery, ns string) {
+	fctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	peers, err := disc.FindPeers(fctx, ns)
+	if err != nil {
+		return
+	}
+	var wg sync.WaitGroup
+	for ai := range peers {
+		if ai.ID == "" || ai.ID == n.host.ID() || len(ai.Addrs) == 0 {
+			continue
+		}
+		if n.host.Network().Connectedness(ai.ID) == network.Connected {
+			continue
+		}
+		wg.Add(1)
+		go func(ai peer.AddrInfo) {
+			defer wg.Done()
+			cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+			defer cancel()
+			_ = n.host.Connect(cctx, ai)
+		}(ai)
+	}
+	wg.Wait()
+}
 
 // Connect connects to a peer by ID (DHT lookup) or full multiaddr string.
-func (n *Node) Connect(ctx context.Context, target string) error { panic("TODO") }
-
-// SendDirect opens a DMProtocol stream to p (connecting first if needed) and
-// writes one length-prefixed message (max 64 KiB).
-func (n *Node) SendDirect(ctx context.Context, p peer.ID, data []byte) error { panic("TODO") }
-
-// Direct returns incoming direct messages.
-func (n *Node) Direct() <-chan DirectMsg { panic("TODO") }
+func (n *Node) Connect(ctx context.Context, target string) error {
+	if a, err := ma.NewMultiaddr(target); err == nil {
+		ai, err := peer.AddrInfoFromP2pAddr(a)
+		if err != nil {
+			return fmt.Errorf("node: connect %q: %w", target, err)
+		}
+		return n.host.Connect(ctx, *ai)
+	}
+	id, err := peer.Decode(target)
+	if err != nil {
+		return fmt.Errorf("node: connect: %q is neither a multiaddr nor a peer ID", target)
+	}
+	if id == n.host.ID() {
+		return errors.New("node: connect: cannot connect to self")
+	}
+	if n.host.Network().Connectedness(id) == network.Connected {
+		return nil
+	}
+	ai := n.host.Peerstore().PeerInfo(id)
+	if n.dht != nil {
+		if found, err := n.dht.FindPeer(ctx, id); err == nil {
+			ai = found
+		} else if len(ai.Addrs) == 0 {
+			return fmt.Errorf("node: find peer %s: %w", id, err)
+		}
+	}
+	if len(ai.Addrs) == 0 {
+		return fmt.Errorf("node: no known addresses for %s", id)
+	}
+	return n.host.Connect(ctx, ai)
+}
 
 // Close shuts everything down.
-func (n *Node) Close() error { panic("TODO") }
+func (n *Node) Close() error {
+	n.mu.Lock()
+	if n.closed {
+		n.mu.Unlock()
+		return n.closeErr
+	}
+	n.closed = true
+	topics := make([]*topic, 0, len(n.topics))
+	for t := range n.topics {
+		topics = append(topics, t)
+	}
+	n.mu.Unlock()
+
+	var errs []error
+	for _, t := range topics {
+		_ = t.Close()
+	}
+	if n.host != nil {
+		n.host.RemoveStreamHandler(DMProtocol)
+	}
+	if n.mdns != nil {
+		errs = append(errs, n.mdns.Close())
+	}
+	if n.ipfs != nil {
+		errs = append(errs, n.ipfs.bserv.Close())
+	}
+	n.cancel()
+	n.bg.Wait()
+	n.dmWG.Wait()
+	close(n.direct)
+	if n.dht != nil {
+		errs = append(errs, n.dht.Close())
+	}
+	if n.host != nil {
+		errs = append(errs, n.host.Close())
+	}
+	errs = append(errs, n.ds.Close())
+
+	n.mu.Lock()
+	n.closeErr = errors.Join(errs...)
+	n.mu.Unlock()
+	return n.closeErr
+}
