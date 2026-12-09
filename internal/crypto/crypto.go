@@ -3,7 +3,20 @@
 // inputs (except nonces), so it is unit-testable without a network.
 package crypto
 
-import "io"
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+
+	"filippo.io/age"
+	"golang.org/x/crypto/chacha20poly1305"
+	"golang.org/x/crypto/hkdf"
+)
 
 // KeySize is the size of every symmetric key (XChaCha20-Poly1305).
 const KeySize = 32
@@ -11,7 +24,8 @@ const KeySize = 32
 // ChannelKeys are all values derived from a channel name + secret.
 // Derivation: ikm = secret if non-empty, else "public:" + name;
 // salt = "meshirc/v1/" + name; HKDF-SHA256 with info labels
-// "topic", "msg", "file", "rdv".
+// "topic", "msg", "file", "rdv". (name is lowercased first, see
+// DeriveChannelKeys.)
 type ChannelKeys struct {
 	Topic      string        // gossipsub topic: "meshirc/v1/" + hex(HKDF(..,"topic"))[:32]
 	Rendezvous string        // DHT discovery namespace: "meshirc/v1/rdv/" + hex(HKDF(..,"rdv"))[:32]
@@ -22,24 +36,73 @@ type ChannelKeys struct {
 // DeriveChannelKeys derives all channel keys. name includes the leading '#'
 // and is lowercased before use so "#Devs" and "#devs" are the same channel.
 func DeriveChannelKeys(name, secret string) ChannelKeys {
-	panic("TODO")
+	name = strings.ToLower(name)
+	ikm := []byte(secret)
+	if secret == "" {
+		ikm = []byte("public:" + name)
+	}
+	salt := []byte("meshirc/v1/" + name)
+	expand := func(info string) [KeySize]byte {
+		var out [KeySize]byte
+		r := hkdf.New(sha256.New, ikm, salt, []byte(info))
+		if _, err := io.ReadFull(r, out[:]); err != nil {
+			panic("crypto: hkdf: " + err.Error()) // cannot happen for 32 bytes
+		}
+		return out
+	}
+	topic := expand("topic")
+	rdv := expand("rdv")
+	return ChannelKeys{
+		Topic:      "meshirc/v1/" + hex.EncodeToString(topic[:])[:32],
+		Rendezvous: "meshirc/v1/rdv/" + hex.EncodeToString(rdv[:])[:32],
+		MsgKey:     expand("msg"),
+		FileKey:    expand("file"),
+	}
 }
 
 // NewSecret returns a fresh random channel secret: 32 random bytes,
 // base64url without padding.
 func NewSecret() string {
-	panic("TODO")
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		panic("crypto: rand: " + err.Error()) // crypto/rand does not fail on supported platforms
+	}
+	return base64.RawURLEncoding.EncodeToString(b)
 }
+
+// ErrOpen is returned by Open when the input is malformed or fails
+// authentication.
+var ErrOpen = errors.New("crypto: message authentication failed")
 
 // Seal encrypts plaintext with XChaCha20-Poly1305 and a random 24-byte nonce.
 // Output: nonce || ciphertext. ad is authenticated but not encrypted.
 func Seal(key [KeySize]byte, plaintext, ad []byte) ([]byte, error) {
-	panic("TODO")
+	aead, err := chacha20poly1305.NewX(key[:])
+	if err != nil {
+		return nil, err
+	}
+	out := make([]byte, aead.NonceSize(), aead.NonceSize()+len(plaintext)+aead.Overhead())
+	if _, err := rand.Read(out); err != nil {
+		return nil, err
+	}
+	return aead.Seal(out, out, plaintext, ad), nil
 }
 
 // Open reverses Seal. It returns an error if authentication fails.
 func Open(key [KeySize]byte, sealed, ad []byte) ([]byte, error) {
-	panic("TODO")
+	aead, err := chacha20poly1305.NewX(key[:])
+	if err != nil {
+		return nil, err
+	}
+	ns := aead.NonceSize()
+	if len(sealed) < ns+aead.Overhead() {
+		return nil, ErrOpen
+	}
+	pt, err := aead.Open(nil, sealed[:ns], sealed[ns:], ad)
+	if err != nil {
+		return nil, ErrOpen
+	}
+	return pt, nil
 }
 
 // Files use the standard age format (filippo.io/age, https://age-encryption.org/v1)
@@ -51,8 +114,22 @@ func Open(key [KeySize]byte, sealed, ad []byte) ([]byte, error) {
 //	body = XChaCha20-Poly1305(FileKey, nonce=24 random bytes, fileKey),
 //	encoded as nonce || ciphertext.
 //
-// The payload (STREAM, 64 KiB chunks, truncation detection) is age's own.
+// The AEAD additional data is the stanza type ("meshirc-psk"). The payload
+// (STREAM, 64 KiB chunks, truncation detection) is age's own.
 // PSKRecipient / PSKIdentity implement age.Recipient / age.Identity.
+//
+// Like age's scrypt recipient, a meshirc-psk recipient must be the only
+// recipient of a file: anyone able to unwrap the file key can forge content,
+// so mixing it with other recipients would break the "only channel members
+// can author this file" property. PSKRecipient enforces this on encryption via
+// age.RecipientWithLabels (a random label), and PSKIdentity rejects headers
+// that contain a meshirc-psk stanza alongside any other stanza.
+
+// PSKStanzaType is the age recipient stanza type used for channel files.
+const PSKStanzaType = "meshirc-psk"
+
+// ageFileKeySize is the size of an age v1 file key.
+const ageFileKeySize = 16
 
 // PSKRecipient wraps age file keys with a channel FileKey.
 type PSKRecipient struct{ Key [KeySize]byte }
@@ -60,15 +137,75 @@ type PSKRecipient struct{ Key [KeySize]byte }
 // PSKIdentity unwraps "meshirc-psk" stanzas with a channel FileKey.
 type PSKIdentity struct{ Key [KeySize]byte }
 
-// NewEncryptReader returns a reader yielding the age-encrypted form of src
-// (runs age.Encrypt in a goroutine over an io.Pipe; errors surface on Read).
+var (
+	_ age.Recipient           = PSKRecipient{}
+	_ age.RecipientWithLabels = PSKRecipient{}
+	_ age.Identity            = PSKIdentity{}
+)
+
+// Wrap implements age.Recipient.
+func (r PSKRecipient) Wrap(fileKey []byte) ([]*age.Stanza, error) {
+	body, err := Seal(r.Key, fileKey, []byte(PSKStanzaType))
+	if err != nil {
+		return nil, err
+	}
+	return []*age.Stanza{{Type: PSKStanzaType, Body: body}}, nil
+}
+
+// WrapWithLabels implements age.RecipientWithLabels. The random label makes
+// age.Encrypt refuse to combine this recipient with any other one; the
+// "postquantum" label reflects that a symmetric recipient is PQ-safe.
+func (r PSKRecipient) WrapWithLabels(fileKey []byte) ([]*age.Stanza, []string, error) {
+	s, err := r.Wrap(fileKey)
+	if err != nil {
+		return nil, nil, err
+	}
+	random := make([]byte, 16)
+	if _, err := rand.Read(random); err != nil {
+		return nil, nil, err
+	}
+	return s, []string{hex.EncodeToString(random), "postquantum"}, nil
+}
+
+// Unwrap implements age.Identity. Stanzas of other types, or a meshirc-psk
+// stanza sealed under a different key, yield an error wrapping
+// age.ErrIncorrectIdentity; malformed meshirc-psk stanzas are fatal.
+func (i PSKIdentity) Unwrap(stanzas []*age.Stanza) ([]byte, error) {
+	for _, s := range stanzas {
+		if s.Type == PSKStanzaType && len(stanzas) != 1 {
+			return nil, errors.New("a meshirc-psk recipient must be the only one")
+		}
+	}
+	for _, s := range stanzas {
+		if s.Type != PSKStanzaType {
+			continue
+		}
+		if len(s.Args) != 0 {
+			return nil, errors.New("invalid meshirc-psk recipient block: unexpected arguments")
+		}
+		if len(s.Body) != chacha20poly1305.NonceSizeX+ageFileKeySize+chacha20poly1305.Overhead {
+			return nil, errors.New("invalid meshirc-psk recipient block: bad body length")
+		}
+		fileKey, err := Open(i.Key, s.Body, []byte(PSKStanzaType))
+		if err != nil {
+			return nil, fmt.Errorf("%w: meshirc-psk key mismatch", age.ErrIncorrectIdentity)
+		}
+		return fileKey, nil
+	}
+	return nil, fmt.Errorf("%w: file is not meshirc-psk encrypted", age.ErrIncorrectIdentity)
+}
+
+// NewEncryptReader returns a reader yielding the age-encrypted form of src.
+// It uses age.EncryptReader, which encrypts lazily as the result is read: no
+// goroutine or pipe is involved, so abandoning the reader leaks nothing.
+// Errors from src surface on Read.
 func NewEncryptReader(key [KeySize]byte, src io.Reader) (io.Reader, error) {
-	panic("TODO")
+	return age.EncryptReader(src, PSKRecipient{Key: key})
 }
 
 // NewDecryptReader reverses NewEncryptReader using age.Decrypt with
 // PSKIdentity. Reads fail on tampering or truncation; a wrong key fails
 // immediately with an error wrapping *age.NoIdentityMatchError.
 func NewDecryptReader(key [KeySize]byte, src io.Reader) (io.Reader, error) {
-	panic("TODO")
+	return age.Decrypt(src, PSKIdentity{Key: key})
 }
