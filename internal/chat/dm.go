@@ -1,0 +1,240 @@
+package chat
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/libp2p/go-libp2p/core/peer"
+
+	"github.com/thegriglat/meshirc/internal/invite"
+	"github.com/thegriglat/meshirc/internal/keys"
+	"github.com/thegriglat/meshirc/internal/model"
+	"github.com/thegriglat/meshirc/internal/node"
+)
+
+// validText checks a message text before sending.
+func validText(text string) error {
+	if strings.TrimSpace(text) == "" {
+		return errors.New("empty message")
+	}
+	if len(text) > MaxTextLen {
+		return fmt.Errorf("message too long (%d > %d bytes)", len(text), MaxTextLen)
+	}
+	if !utf8.ValidString(text) {
+		return errors.New("message is not valid UTF-8")
+	}
+	return nil
+}
+
+func (c *Client) body(kind, text string) model.Body {
+	return model.Body{Kind: kind, Nick: c.Nick(), Text: text, TS: time.Now().UTC(), Age: c.ageRcpt}
+}
+
+// Send implements Backend.
+func (c *Client) Send(ctx context.Context, buffer, kind, text string) error {
+	if kind == "" {
+		kind = model.KindText
+	}
+	if kind != model.KindText && kind != model.KindAction {
+		return fmt.Errorf("cannot send messages of kind %q", kind)
+	}
+	if err := validText(text); err != nil {
+		return err
+	}
+	if c.isClosed() {
+		return ErrClosed
+	}
+	switch {
+	case strings.HasPrefix(buffer, "#"):
+		ch := c.channel(buffer)
+		if ch == nil {
+			return fmt.Errorf("not in %s", buffer)
+		}
+		return ch.send(ctx, c.body(kind, text))
+	case strings.HasPrefix(buffer, "@"):
+		p, err := peer.Decode(buffer[1:])
+		if err != nil {
+			return fmt.Errorf("bad DM buffer %q", buffer)
+		}
+		return c.sendDM(ctx, p, kind, text)
+	}
+	return errors.New("not a channel or DM buffer")
+}
+
+// Msg implements Backend.
+func (c *Client) Msg(ctx context.Context, target, text string) (string, error) {
+	if err := validText(text); err != nil {
+		return "", err
+	}
+	p, err := c.resolvePeer(target)
+	if err != nil {
+		return "", err
+	}
+	if err := c.sendDM(ctx, p, model.KindText, text); err != nil {
+		return "", err
+	}
+	return model.DMBuffer(p.String()), nil
+}
+
+// sendDM delivers a direct message and, once delivered, caches and emits it.
+func (c *Client) sendDM(ctx context.Context, p peer.ID, kind, text string) error {
+	if p == c.self {
+		return errors.New("cannot message yourself")
+	}
+	if c.isClosed() {
+		return ErrClosed
+	}
+	b := c.body(kind, text)
+	data, err := json.Marshal(b)
+	if err != nil {
+		return err
+	}
+	if len(data) > node.MaxDirectSize {
+		return errors.New("message too long")
+	}
+	if err := c.n.SendDirect(ctx, p, data); err != nil {
+		return fmt.Errorf("send to %s: %w", c.displayNick(p.String()), err)
+	}
+	ps := p.String()
+	msg := model.Message{
+		ID: randomID(), Buffer: model.DMBuffer(ps), Author: c.selfStr, Nick: b.Nick,
+		Kind: kind, Text: text, TS: b.TS, Mine: true,
+	}
+	if _, err := c.st.AddMessage(msg); err != nil {
+		c.logf("chat: store dm: %v", err)
+	}
+	c.openDM(ps)
+	c.emit(Event{Type: EvMessage, Buffer: msg.Buffer, Msg: &msg})
+	return nil
+}
+
+// openDM emits EvDMOpened the first time a DM buffer is used this session.
+func (c *Client) openDM(peerID string) {
+	buf := model.DMBuffer(peerID)
+	c.mu.Lock()
+	first := !c.dmOpened[buf]
+	c.dmOpened[buf] = true
+	nick := c.nicks[peerID]
+	c.mu.Unlock()
+	if first {
+		c.emit(Event{Type: EvDMOpened, Buffer: buf, Text: nick})
+	}
+}
+
+func (c *Client) dmLoop() {
+	in := c.n.Direct()
+	for {
+		select {
+		case <-c.ctx.Done():
+			return
+		case m, ok := <-in:
+			if !ok {
+				return
+			}
+			c.handleDM(m)
+		}
+	}
+}
+
+func (c *Client) handleDM(m node.DirectMsg) {
+	var b model.Body
+	if err := json.Unmarshal(m.Data, &b); err != nil {
+		c.logf("chat: bad dm from %s: %v", m.From, err)
+		return
+	}
+	switch b.Kind {
+	case model.KindText, model.KindAction, model.KindInvite:
+	default:
+		c.logf("chat: dm of kind %q from %s ignored", b.Kind, m.From)
+		return
+	}
+	if len(b.Text) > MaxTextLen || !utf8.ValidString(b.Text) {
+		return
+	}
+	from := m.From.String()
+	ts := b.TS
+	if ts.IsZero() {
+		ts = time.Now().UTC()
+	}
+	nick := cleanNick(b.Nick)
+	c.seen(from, nick, b.Age, ts)
+	msg := model.Message{
+		ID: randomID(), Buffer: model.DMBuffer(from), Author: from, Nick: nick,
+		Kind: b.Kind, Text: b.Text, TS: ts,
+	}
+	if _, err := c.st.AddMessage(msg); err != nil {
+		c.logf("chat: store dm: %v", err)
+	}
+	c.openDM(from)
+	c.emit(Event{Type: EvMessage, Buffer: msg.Buffer, Msg: &msg})
+}
+
+// Invite implements Backend (see the Backend doc for the target forms).
+func (c *Client) Invite(ctx context.Context, target, channel string) (string, error) {
+	ch := c.channel(channel)
+	if ch == nil {
+		return "", fmt.Errorf("not in %s", channel)
+	}
+	target = strings.TrimSpace(target)
+	plain := invite.Invite{Channel: ch.name, Secret: ch.secret, Inviter: c.selfStr}
+	sealed := func(rcpt string) (string, error) {
+		if ch.secret == "" {
+			return plain.String(), nil // public channel: nothing to hide
+		}
+		s, err := keys.SealSecret(rcpt, ch.secret)
+		if err != nil {
+			return "", err
+		}
+		return invite.Invite{Channel: ch.name, Sealed: s, Inviter: c.selfStr}.String(), nil
+	}
+
+	switch {
+	case strings.HasPrefix(target, "age1"):
+		if !keys.ValidRecipient(target) {
+			return "", fmt.Errorf("invalid age recipient %q", target)
+		}
+		return sealed(target)
+	case strings.HasPrefix(target, keys.IDCardPrefix):
+		_, rcpt, err := keys.ParseIDCard(target)
+		if err != nil {
+			return "", err
+		}
+		return sealed(rcpt)
+	}
+
+	p, err := c.resolvePeer(target)
+	if err != nil {
+		return "", err
+	}
+	link := plain.String()
+	if ch.secret != "" {
+		rcpt, err := c.st.PeerAge(p.String())
+		if err != nil {
+			return "", err
+		}
+		if rcpt != "" {
+			if link, err = sealed(rcpt); err != nil {
+				return "", err
+			}
+		}
+	}
+	if err := c.sendDM(ctx, p, model.KindInvite, link); err != nil {
+		return "", err
+	}
+	return "", nil
+}
+
+func randomID() string {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		panic("chat: rand: " + err.Error())
+	}
+	return "dm-" + hex.EncodeToString(b[:])
+}

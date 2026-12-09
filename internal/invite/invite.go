@@ -2,7 +2,8 @@
 //
 // Format: meshirc://join/<channel without '#', path-escaped>?k=<secret>&p=<peerID>
 // k is omitted for public channels; p (inviter peer ID, a discovery hint) is
-// optional.
+// optional. Addressed invites carry e=<sealed secret> instead of k (see
+// Invite.Sealed); a link with both k and e is rejected.
 package invite
 
 import (
@@ -45,6 +46,9 @@ func (i Invite) String() string {
 	if i.Secret != "" {
 		q.Set("k", i.Secret)
 	}
+	if i.Sealed != "" {
+		q.Set("e", i.Sealed)
+	}
 	if i.Inviter != "" {
 		q.Set("p", i.Inviter)
 	}
@@ -79,13 +83,25 @@ func Parse(s string) (Invite, error) {
 	if err != nil {
 		return Invite{}, fmt.Errorf("invite: bad query: %w", err)
 	}
-	inv := Invite{Channel: ch, Secret: q.Get("k"), Inviter: q.Get("p")}
+	inv := Invite{Channel: ch, Secret: q.Get("k"), Inviter: q.Get("p"), Sealed: q.Get("e")}
+	if inv.Secret != "" && inv.Sealed != "" {
+		return Invite{}, errors.New("invite: link has both k and e")
+	}
 	if inv.Inviter != "" {
 		if _, err := peer.Decode(inv.Inviter); err != nil {
 			return Invite{}, fmt.Errorf("invite: bad inviter peer ID: %w", err)
 		}
 	}
 	return inv, nil
+}
+
+// ValidChannel checks a channel name (with leading '#') by the same rules
+// Parse applies.
+func ValidChannel(ch string) error {
+	if !strings.HasPrefix(ch, "#") {
+		return errors.New("invite: channel name must start with '#'")
+	}
+	return validChannel(ch)
 }
 
 func validChannel(ch string) error {
