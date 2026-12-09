@@ -131,6 +131,7 @@ func run(cfg config) error {
 		ListenPort: cfg.port,
 		NoMDNS:     cfg.noMDNS,
 		NoDHT:      cfg.noDHT,
+		Logf:       logger.Printf,
 	})
 	if err != nil {
 		return err

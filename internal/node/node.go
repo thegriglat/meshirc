@@ -33,7 +33,6 @@ import (
 	"github.com/libp2p/go-libp2p/core/routing"
 	"github.com/libp2p/go-libp2p/p2p/discovery/mdns"
 	drouting "github.com/libp2p/go-libp2p/p2p/discovery/routing"
-	dutil "github.com/libp2p/go-libp2p/p2p/discovery/util"
 	"github.com/libp2p/go-libp2p/p2p/net/connmgr"
 	ma "github.com/multiformats/go-multiaddr"
 	manet "github.com/multiformats/go-multiaddr/net"
@@ -57,6 +56,8 @@ type Config struct {
 	Bootstrap  []peer.AddrInfo // nil = default public IPFS bootstrap peers
 	NoMDNS     bool
 	NoDHT      bool // tests: no public network at all
+	// Logf receives diagnostic logs (discovery, connects). nil = discard.
+	Logf func(format string, args ...any)
 }
 
 // TopicMsg is a message received on a gossipsub topic (own messages are
@@ -440,13 +441,15 @@ func (n *Node) Rendezvous(ctx context.Context, ns string) {
 	n.bg.Add(2)
 	go func() {
 		defer n.bg.Done()
-		dutil.Advertise(rctx, disc, ns)
+		n.advertiseLoop(rctx, disc, ns)
 	}()
 	go func() {
 		defer n.bg.Done()
 		defer stop()
 		defer cancel()
-		delays := []time.Duration{2 * time.Second, 5 * time.Second, 10 * time.Second}
+		// Look often at first (the DHT is still warming up and the other side
+		// may not have advertised yet), then settle down.
+		delays := []time.Duration{3 * time.Second, 5 * time.Second, 10 * time.Second, 10 * time.Second, 15 * time.Second, 20 * time.Second}
 		for i := 0; ; i++ {
 			d := 30 * time.Second
 			if i < len(delays) {
@@ -462,30 +465,107 @@ func (n *Node) Rendezvous(ctx context.Context, ns string) {
 	}()
 }
 
+// advertiseLoop replaces dutil.Advertise, which waits 2 minutes after a
+// failure (and the first attempt usually fails while the routing table is
+// empty). We wait for the routing table, retry quickly on errors and
+// re-advertise often during the first minutes so that the provider records
+// pick up addresses learned later (observed public address, relay addrs).
+func (n *Node) advertiseLoop(ctx context.Context, disc *drouting.RoutingDiscovery, ns string) {
+	short := shortNS(ns)
+	for ctx.Err() == nil && n.dht.WAN.RoutingTable().Size() == 0 && n.dht.LAN.RoutingTable().Size() == 0 {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Second):
+		}
+	}
+	start := time.Now()
+	for {
+		actx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+		ttl, err := disc.Advertise(actx, ns)
+		cancel()
+		if ctx.Err() != nil {
+			return
+		}
+		var wait time.Duration
+		switch {
+		case err != nil:
+			n.logf("node: advertise %s: %v", short, err)
+			wait = 10 * time.Second
+		case time.Since(start) < 10*time.Minute:
+			n.logf("node: advertised %s (addrs: %d)", short, len(n.host.Addrs()))
+			wait = time.Minute
+		default:
+			wait = min(7*ttl/8, 30*time.Minute)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+	}
+}
+
 func (n *Node) findAndConnect(ctx context.Context, disc *drouting.RoutingDiscovery, ns string) {
 	fctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	peers, err := disc.FindPeers(fctx, ns)
 	if err != nil {
+		n.logf("node: find %s: %v", shortNS(ns), err)
 		return
 	}
 	var wg sync.WaitGroup
+	found := 0
 	for ai := range peers {
-		if ai.ID == "" || ai.ID == n.host.ID() || len(ai.Addrs) == 0 {
+		if ai.ID == "" || ai.ID == n.host.ID() {
 			continue
 		}
+		found++
 		if n.host.Network().Connectedness(ai.ID) == network.Connected {
 			continue
 		}
 		wg.Add(1)
 		go func(ai peer.AddrInfo) {
 			defer wg.Done()
-			cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+			cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 			defer cancel()
-			_ = n.host.Connect(cctx, ai)
+			if len(ai.Addrs) == 0 {
+				// Provider record without addresses: resolve them.
+				found, err := n.dht.FindPeer(cctx, ai.ID)
+				if err != nil {
+					n.logf("node: rendezvous peer %s: no addresses: %v", ai.ID, err)
+					return
+				}
+				ai = found
+			}
+			if err := n.host.Connect(cctx, ai); err != nil {
+				n.logf("node: rendezvous connect %s: %v", ai.ID, err)
+				return
+			}
+			var kinds []string
+			for _, c := range n.host.Network().ConnsToPeer(ai.ID) {
+				kinds = append(kinds, fmt.Sprintf("%s limited=%v", c.RemoteMultiaddr(), c.Stat().Limited))
+			}
+			n.logf("node: rendezvous connected to %s (%s) via %v", ai.ID, n.host.Network().Connectedness(ai.ID), kinds)
 		}(ai)
 	}
 	wg.Wait()
+	if found > 0 {
+		n.logf("node: find %s: %d peer(s)", shortNS(ns), found)
+	}
+}
+
+func shortNS(ns string) string {
+	if len(ns) > 24 {
+		return ns[len(ns)-12:]
+	}
+	return ns
+}
+
+func (n *Node) logf(format string, args ...any) {
+	if n.cfg.Logf != nil {
+		n.cfg.Logf(format, args...)
+	}
 }
 
 // Connect connects to a peer by ID (DHT lookup) or full multiaddr string.
