@@ -34,6 +34,13 @@ type Event struct {
 // tests use a fake. All methods are safe for concurrent use; long
 // operations (file transfer) return quickly and report via events.
 //
+// Rules the UI relies on:
+//   - The UI never echoes locally: every message the user sends (channel or
+//     DM) comes back as EvMessage with Msg.Mine = true.
+//   - Join, Create and JoinLink all emit EvJoined for the channel.
+//   - Nick, SelfID, NickOf, Who and IDCard never block (memory only).
+//     NickOf returns the bare nick (no "·abcd" suffix); the UI adds it.
+//
 // Buffer naming: "#chan" for channels, "@<peerID>" for DMs, "" for status.
 type Backend interface {
 	Events() <-chan Event
@@ -53,8 +60,17 @@ type Backend interface {
 	Channels() []model.Channel
 	// InviteLink returns the invite link of a joined channel.
 	InviteLink(channel string) (string, error)
-	// Invite sends the channel invite link to a nick or peer ID by DM.
-	Invite(ctx context.Context, target, channel string) error
+	// Invite invites target to channel. target is a nick, peer ID, age
+	// recipient ("age1…") or ID card ("meshirc://id/…").
+	//   - nick / peer ID: if the peer's age recipient is known, an addressed
+	//     invite (secret sealed with age, e=) is sent by DM; otherwise a plain
+	//     k= link is sent by DM (the DM stream is already end-to-end
+	//     encrypted). Returns link "" on success.
+	//   - age recipient / ID card: nothing is sent; the addressed link is
+	//     returned for the user to pass on through any messenger.
+	Invite(ctx context.Context, target, channel string) (link string, err error)
+	// IDCard returns the own ID card: meshirc://id/<peerID>?age=<age1…>.
+	IDCard() string
 
 	// Send sends text (kind text or action) to a buffer (#chan or @peer).
 	Send(ctx context.Context, buffer, kind, text string) error

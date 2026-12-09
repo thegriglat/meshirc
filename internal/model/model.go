@@ -31,6 +31,10 @@ type Body struct {
 	Text string    `json:"text,omitempty"`
 	TS   time.Time `json:"ts"` // author's wall clock
 	File *FileRef  `json:"file,omitempty"`
+	// Age is the author's age X25519 recipient ("age1…"). Bodies are signed
+	// (log entries) or arrive over an authenticated stream (DMs), so this
+	// binds the recipient to the author's peer ID.
+	Age string `json:"age,omitempty"`
 }
 
 // Message is a decrypted, verified message as stored in the local cache and

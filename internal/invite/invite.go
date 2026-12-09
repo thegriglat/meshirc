@@ -28,6 +28,10 @@ type Invite struct {
 	Channel string // with leading '#'
 	Secret  string // "" for public channels
 	Inviter string // peer ID string, may be ""
+	// Sealed is the channel secret encrypted with age to one recipient
+	// (base64url, no padding, query param "e"). Mutually exclusive with
+	// Secret. Open it with keys.Identity.OpenSecret.
+	Sealed string
 }
 
 // String renders the invite link. A leading '#' on Channel is optional.

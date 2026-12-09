@@ -803,8 +803,12 @@ func (m *Model) execute(c Command) tea.Cmd {
 			return fail(err)
 		}
 		return m.do(here, func(ctx context.Context) (tea.Msg, error) {
-			if err := b.Invite(ctx, c.Target, ch); err != nil {
+			link, err := b.Invite(ctx, c.Target, ch)
+			if err != nil {
 				return nil, err
+			}
+			if link != "" {
+				return lineMsg{buffer: here, text: "invite link for " + c.Target + " (only they can open it): " + link}, nil
 			}
 			return lineMsg{buffer: here, text: "invited " + c.Target + " to " + ch}, nil
 		})

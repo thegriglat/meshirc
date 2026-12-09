@@ -246,13 +246,21 @@ func (f *FakeBackend) resolve(target string) (string, error) {
 }
 
 // Invite implements chat.Backend.
-func (f *FakeBackend) Invite(ctx context.Context, target, channel string) error {
+func (f *FakeBackend) Invite(ctx context.Context, target, channel string) (string, error) {
 	link, err := f.InviteLink(channel)
 	if err != nil {
-		return err
+		return "", err
+	}
+	if strings.HasPrefix(target, "age1") || strings.HasPrefix(target, "meshirc://id/") {
+		return link, nil
 	}
 	_, err = f.Msg(ctx, target, link)
-	return err
+	return "", err
+}
+
+// IDCard implements chat.Backend.
+func (f *FakeBackend) IDCard() string {
+	return "meshirc://id/" + f.SelfID() + "?age=age1fakefakefake"
 }
 
 // Send implements chat.Backend.

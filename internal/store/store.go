@@ -386,6 +386,13 @@ func (s *Store) PeersByNick(nick string) ([]string, error) {
 	return out, rows.Err()
 }
 
+// SetPeerAge records the age recipient a peer announced (Body.Age).
+// Keeps the most recent value.
+func (s *Store) SetPeerAge(peerID, recipient string) error { panic("TODO") }
+
+// PeerAge returns the last known age recipient of a peer ("" if unknown).
+func (s *Store) PeerAge(peerID string) (string, error) { panic("TODO") }
+
 // --- mlog.State ---
 
 func (s *Store) IsKnown(logID string, c cid.Cid) (bool, error) {
