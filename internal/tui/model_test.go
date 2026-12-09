@@ -564,3 +564,84 @@ func TestSanitizeAndRender(t *testing.T) {
 		t.Fatalf("sanitized text:\n%s", bufText(m, m.current()))
 	}
 }
+
+// longLinkBackend returns a long addressed link from Invite.
+type longLinkBackend struct {
+	*FakeBackend
+	link   string
+	target string
+}
+
+func (b *longLinkBackend) Invite(ctx context.Context, target, channel string) (string, error) {
+	b.target = target
+	return b.link, nil
+}
+
+// linkRows finds link in the rendered lines of buf: it must start a row at
+// column 0 and continue, uninterrupted, at column 0 of the following rows.
+func linkRows(t *testing.T, m *Model, buf *buffer, link string) {
+	t.Helper()
+	lines := m.bufferLines(buf)
+	for i, l := range lines {
+		l = strings.TrimRight(stripANSI(l), " ")
+		if !strings.HasPrefix(link, l) || len(l) < 8 {
+			continue
+		}
+		got := l
+		for j := i + 1; j < len(lines) && len(got) < len(link); j++ {
+			got += strings.TrimRight(stripANSI(lines[j]), " ")
+		}
+		if got == link {
+			return
+		}
+	}
+	t.Fatalf("link %q not rendered contiguously:\n%s", link, bufText(m, buf))
+}
+
+func TestInviteAddressedLinkShownInFull(t *testing.T) {
+	fb := NewFakeBackend("me")
+	t.Cleanup(func() { _ = fb.Close() })
+	link := "meshirc://join/demo?k=" + strings.Repeat("Ab3", 40) + "&e=" + strings.Repeat("Zx9-", 30) + "&p=12D3KooWEnd"
+	lb := &longLinkBackend{FakeBackend: fb, link: link}
+	m := newModel(lb, false)
+	send(m, tea.WindowSizeMsg{Width: 70, Height: 30})
+	fb.SetupDemo(0)
+	pump(m, fb)
+	send(m, alt('2'))
+	if m.current().name != "#demo" {
+		t.Fatalf("current %q", m.current().name)
+	}
+	card := "meshirc://id/12D3KooWAbCdEf?age=age1QL3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p"
+	enter(m, "/invite "+card)
+	pump(m, fb)
+	if lb.target != card {
+		t.Fatalf("target mangled: %q", lb.target)
+	}
+	txt := bufText(m, m.current())
+	if !strings.Contains(txt, "only they can open it") {
+		t.Fatalf("no explanation:\n%s", txt)
+	}
+	linkRows(t, m, m.current(), link)
+	// Still whole when the pane is resized.
+	send(m, tea.WindowSizeMsg{Width: 45, Height: 30})
+	linkRows(t, m, m.current(), link)
+}
+
+func TestIDCommand(t *testing.T) {
+	m, fb := setupDemo(t, 0)
+	enter(m, "/id")
+	pump(m, fb)
+	txt := bufText(m, m.current())
+	if !strings.Contains(txt, "share this so others can") || !strings.Contains(txt, "/invite you") {
+		t.Fatalf("no explanation:\n%s", txt)
+	}
+	linkRows(t, m, m.current(), fb.IDCard())
+	enter(m, "/id x")
+	if !strings.Contains(bufText(m, m.current()), "usage: /id") {
+		t.Fatalf("/id x:\n%s", bufText(m, m.current()))
+	}
+	enter(m, "/help")
+	if !strings.Contains(bufText(m, m.current()), "/id ") {
+		t.Fatal("help lacks /id")
+	}
+}

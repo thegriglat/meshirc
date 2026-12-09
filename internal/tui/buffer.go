@@ -21,6 +21,7 @@ const (
 	itemNotice
 	itemError
 	itemTransfer
+	itemLink // a link on its own: no prefix, no indent, hard-wrapped at the pane width
 )
 
 // item is one logical line of a buffer's timeline.
@@ -241,6 +242,10 @@ func (it *item) render(w int, ownNick string) []string {
 	if it.cache != nil && it.cacheW == w && it.cacheNick == ownNick {
 		return it.cache
 	}
+	if it.kind == itemLink {
+		it.cache, it.cacheW, it.cacheNick = renderLink(it.text, w), w, ownNick
+		return it.cache
+	}
 	ts := it.ts.Local().Format("15:04")
 	var prefix, body string
 	var bodyStyle lipgloss.Style
@@ -315,6 +320,29 @@ func (it *item) render(w int, ownNick string) []string {
 		}
 	}
 	it.cache, it.cacheW, it.cacheNick = lines, w, ownNick
+	return lines
+}
+
+// renderLink splits link into chunks of exactly w cells (the last may be
+// shorter) starting at column 0, so selecting the rows copies the whole link
+// with nothing inserted but line breaks.
+func renderLink(link string, w int) []string {
+	var lines []string
+	var cur strings.Builder
+	cw := 0
+	for _, r := range link {
+		rw := lipgloss.Width(string(r))
+		if cw > 0 && cw+rw > w {
+			lines = append(lines, styleFile.Render(cur.String()))
+			cur.Reset()
+			cw = 0
+		}
+		cur.WriteRune(r)
+		cw += rw
+	}
+	if cur.Len() > 0 || len(lines) == 0 {
+		lines = append(lines, styleFile.Render(cur.String()))
+	}
 	return lines
 }
 

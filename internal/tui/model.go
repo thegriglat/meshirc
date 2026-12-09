@@ -38,10 +38,13 @@ type historyMsg struct {
 	err    error
 }
 
-// lineMsg appends a notice (or error, when err != nil) to a buffer.
+// lineMsg appends a notice (or error, when err != nil) to a buffer. A
+// non-empty link is shown on its own line(s) after the notice, unindented,
+// so it can be copied in full.
 type lineMsg struct {
 	buffer string
 	text   string
+	link   string
 	err    error
 }
 
@@ -51,6 +54,7 @@ type openMsg struct {
 	buffer string
 	focus  bool
 	text   string
+	link   string // shown after text like lineMsg.link
 }
 
 type nickMsg struct{ nick string }
@@ -242,6 +246,12 @@ func (m *Model) focusName(name string) {
 // addLine appends a notice/error/transfer line to buffer name (unknown
 // channel buffers fall back to status).
 func (m *Model) addLine(name string, kind itemKind, text string) {
+	m.addLineLink(name, kind, text, "")
+}
+
+// addLineLink is addLine followed, if link != "", by the link on its own
+// unindented line(s) (see itemLink).
+func (m *Model) addLineLink(name string, kind itemKind, text, link string) {
 	b := m.lineTarget(name)
 	if b == nil {
 		b = m.status()
@@ -249,8 +259,11 @@ func (m *Model) addLine(name string, kind itemKind, text string) {
 			text = "[" + name + "] " + text
 		}
 	}
-	it := &item{kind: kind, ts: time.Now(), text: sanitize(text)}
-	m.appendItem(b, it)
+	now := time.Now()
+	m.appendItem(b, &item{kind: kind, ts: now, text: sanitize(text)})
+	if link != "" {
+		m.appendItem(b, &item{kind: itemLink, ts: now, text: sanitize(link)})
+	}
 	if b != m.current() {
 		b.activity = true
 	}
@@ -347,7 +360,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			m.addLine(msg.buffer, itemError, msg.err.Error())
 		} else if msg.text != "" {
-			m.addLine(msg.buffer, itemNotice, msg.text)
+			m.addLineLink(msg.buffer, itemNotice, msg.text, msg.link)
 		}
 		return m, nil
 
@@ -361,7 +374,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.focusName(msg.buffer)
 		}
 		if msg.text != "" {
-			m.addLine(msg.buffer, itemNotice, msg.text)
+			m.addLineLink(msg.buffer, itemNotice, msg.text, msg.link)
 		}
 		return m, cmd
 
@@ -765,7 +778,7 @@ func (m *Model) execute(c Command) tea.Cmd {
 				return nil, err
 			}
 			return openMsg{buffer: c.Channel, focus: true,
-				text: "created private channel " + c.Channel + ", invite link: " + link}, nil
+				text: "created private channel " + c.Channel + ", invite link:", link: link}, nil
 		})
 
 	case CmdPart:
@@ -808,7 +821,8 @@ func (m *Model) execute(c Command) tea.Cmd {
 				return nil, err
 			}
 			if link != "" {
-				return lineMsg{buffer: here, text: "invite link for " + c.Target + " (only they can open it): " + link}, nil
+				return lineMsg{buffer: here, text: "invite link for " + c.Target +
+					" (only they can open it; pass it on through any messenger):", link: link}, nil
 			}
 			return lineMsg{buffer: here, text: "invited " + c.Target + " to " + ch}, nil
 		})
@@ -823,7 +837,7 @@ func (m *Model) execute(c Command) tea.Cmd {
 			if err != nil {
 				return nil, err
 			}
-			return lineMsg{buffer: here, text: "invite link for " + ch + ": " + link}, nil
+			return lineMsg{buffer: here, text: "invite link for " + ch + ":", link: link}, nil
 		})
 
 	case CmdShare:
@@ -855,6 +869,11 @@ func (m *Model) execute(c Command) tea.Cmd {
 			}
 			return lineMsg{buffer: here, text: fmt.Sprintf("%s (%d): %s", ch, len(who), strings.Join(who, " "))}, nil
 		})
+
+	case CmdID:
+		m.addLineLink(here, itemNotice, "your ID card — share this so others can "+
+			"/invite you with an addressed link (only you can open it):", b.IDCard())
+		return nil
 
 	case CmdPeers:
 		text := fmt.Sprintf("connected peers: %d", m.peers[""])

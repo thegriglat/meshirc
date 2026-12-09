@@ -61,6 +61,16 @@ func TestParseCommand(t *testing.T) {
 		{"/invite bob go", Command{Kind: CmdInvite, Target: "bob", Channel: "#go"}, ""},
 		{"/invite", Command{}, "usage: /invite"},
 		{"/invite a b c", Command{}, "usage: /invite"},
+		{"/invite age1QL3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p #Go",
+			Command{Kind: CmdInvite, Target: "age1QL3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p", Channel: "#Go"}, ""},
+		{"/invite   meshirc://id/12D3KooWAbC?age=age1xYz  ",
+			Command{Kind: CmdInvite, Target: "meshirc://id/12D3KooWAbC?age=age1xYz"}, ""},
+		{"/INVITE MESHIRC://id/12D3KooWAbC?age=age1xYz #a",
+			Command{Kind: CmdInvite, Target: "MESHIRC://id/12D3KooWAbC?age=age1xYz", Channel: "#a"}, ""},
+
+		{"/id", Command{Kind: CmdID}, ""},
+		{"/ID  ", Command{Kind: CmdID}, ""},
+		{"/id bob", Command{}, "usage: /id"},
 
 		{"/link", Command{Kind: CmdLink}, ""},
 		{"/link #go", Command{Kind: CmdLink, Channel: "#go"}, ""},
