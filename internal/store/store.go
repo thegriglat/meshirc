@@ -79,6 +79,14 @@ CREATE TABLE log_heads (
 	heads  TEXT NOT NULL
 );
 `,
+	// 2: age recipients announced by peers (Body.Age).
+	`
+CREATE TABLE peer_age (
+	peer_id   TEXT PRIMARY KEY,
+	recipient TEXT NOT NULL,
+	updated   INTEGER NOT NULL
+);
+`,
 }
 
 // Store is safe for concurrent use.
@@ -386,12 +394,43 @@ func (s *Store) PeersByNick(nick string) ([]string, error) {
 	return out, rows.Err()
 }
 
+// Nicks returns the last known nick of every peer (peer ID → nick), used to
+// warm in-memory caches at startup.
+func (s *Store) Nicks() (map[string]string, error) {
+	rows, err := s.db.Query(`SELECT peer_id, nick FROM nicks`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var p, n string
+		if err := rows.Scan(&p, &n); err != nil {
+			return nil, err
+		}
+		out[p] = n
+	}
+	return out, rows.Err()
+}
+
 // SetPeerAge records the age recipient a peer announced (Body.Age).
 // Keeps the most recent value.
-func (s *Store) SetPeerAge(peerID, recipient string) error { panic("TODO") }
+func (s *Store) SetPeerAge(peerID, recipient string) error {
+	_, err := s.db.Exec(`INSERT INTO peer_age(peer_id, recipient, updated) VALUES(?, ?, ?)
+		ON CONFLICT(peer_id) DO UPDATE SET recipient = excluded.recipient, updated = excluded.updated`,
+		peerID, recipient, time.Now().UnixNano())
+	return err
+}
 
 // PeerAge returns the last known age recipient of a peer ("" if unknown).
-func (s *Store) PeerAge(peerID string) (string, error) { panic("TODO") }
+func (s *Store) PeerAge(peerID string) (string, error) {
+	var r string
+	err := s.db.QueryRow(`SELECT recipient FROM peer_age WHERE peer_id = ?`, peerID).Scan(&r)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return r, err
+}
 
 // --- mlog.State ---
 

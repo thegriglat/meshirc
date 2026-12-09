@@ -1,0 +1,206 @@
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/thegriglat/meshirc/internal/chat"
+	"github.com/thegriglat/meshirc/internal/model"
+)
+
+const pid = "12D3KooWEcHnVnsEDFnc3bGiCXNErhb9YK7coBF16Q6BdDCrioc4"
+
+func TestFormatEvent(t *testing.T) {
+	msg := func(kind, text string, f *model.FileRef) *model.Message {
+		return &model.Message{Buffer: "#c", Author: pid, Nick: "bob", Kind: kind, Text: text, File: f}
+	}
+	cases := []struct {
+		ev   chat.Event
+		want string
+	}{
+		{chat.Event{Type: chat.EvMessage, Buffer: "#c", Msg: msg(model.KindText, "hi\nthere\\", nil)}, `MSG #c bob·ioc4: hi\nthere\\`},
+		{chat.Event{Type: chat.EvMessage, Buffer: "#c", Msg: msg(model.KindAction, "waves", nil)}, "ACTION #c bob·ioc4 waves"},
+		{chat.Event{Type: chat.EvMessage, Buffer: "#c", Msg: msg(model.KindFile, "", &model.FileRef{CID: "bafyx", Name: "a b.txt", Size: 5})}, `FILE #c "a b.txt" 5 bafyx bob·ioc4`},
+		{chat.Event{Type: chat.EvMessage, Buffer: "#c", Msg: msg(model.KindFile, "", &model.FileRef{CID: "bafyx", Name: "ab.txt", Size: 5})}, `FILE #c ab.txt 5 bafyx bob·ioc4`},
+		{chat.Event{Type: chat.EvMessage, Buffer: "@" + pid, Msg: &model.Message{Buffer: "@" + pid, Author: pid, Nick: "bob", Kind: model.KindInvite, Text: "meshirc://join/x"}}, "INVITE @" + pid + " bob·ioc4 meshirc://join/x"},
+		{chat.Event{Type: chat.EvNotice, Text: "hello"}, "NOTICE * hello"},
+		{chat.Event{Type: chat.EvError, Buffer: "#c", Text: "bad\tthing"}, `ERROR #c bad\tthing`},
+		{chat.Event{Type: chat.EvJoined, Buffer: "#c"}, "JOINED #c"},
+		{chat.Event{Type: chat.EvParted, Buffer: "#c"}, "PARTED #c"},
+		{chat.Event{Type: chat.EvDMOpened, Buffer: "@" + pid, Text: "bob"}, "DM @" + pid + " bob"},
+		{chat.Event{Type: chat.EvPeers, Count: 3}, "PEERS * 3"},
+		{chat.Event{Type: chat.EvPeers, Buffer: "#c", Count: 1}, "PEERS #c 1"},
+		{chat.Event{Type: chat.EvNick, Text: "neo"}, "NICK neo"},
+		{chat.Event{Type: chat.EvTransfer, Buffer: "#c", Text: "saved /x (1 B)"}, "TRANSFER #c saved /x (1 B)"},
+	}
+	for _, c := range cases {
+		if got := formatEvent(c.ev); got != c.want {
+			t.Errorf("formatEvent = %q, want %q", got, c.want)
+		}
+	}
+}
+
+// proc is a running headless meshirc with its stdout lines collected.
+type proc struct {
+	t     *testing.T
+	name  string
+	cmd   *exec.Cmd
+	stdin io.WriteCloser
+
+	mu      sync.Mutex
+	lines   []string
+	changed chan struct{}
+	done    chan struct{}
+}
+
+func start(t *testing.T, bin, name string, args ...string) *proc {
+	t.Helper()
+	dir := t.TempDir()
+	args = append([]string{"--headless", "--no-dht", "--no-mdns", "--data", dir, "--nick", name,
+		"--downloads", filepath.Join(dir, "dl")}, args...)
+	cmd := exec.Command(bin, args...)
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd.Stderr = &prefixWriter{t: t, prefix: name + " stderr: "}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	p := &proc{t: t, name: name, cmd: cmd, stdin: stdin, changed: make(chan struct{}, 1), done: make(chan struct{})}
+	go func() {
+		defer close(p.done)
+		sc := bufio.NewScanner(stdout)
+		for sc.Scan() {
+			p.mu.Lock()
+			p.lines = append(p.lines, sc.Text())
+			p.mu.Unlock()
+			select {
+			case p.changed <- struct{}{}:
+			default:
+			}
+		}
+	}()
+	t.Cleanup(func() {
+		stdin.Close()
+		select {
+		case <-p.done:
+		case <-time.After(20 * time.Second):
+			cmd.Process.Kill()
+		}
+		cmd.Wait()
+	})
+	return p
+}
+
+type prefixWriter struct {
+	t      *testing.T
+	prefix string
+}
+
+func (w *prefixWriter) Write(b []byte) (int, error) {
+	for _, l := range strings.Split(strings.TrimRight(string(b), "\n"), "\n") {
+		w.t.Log(w.prefix + l)
+	}
+	return len(b), nil
+}
+
+func (p *proc) send(line string) {
+	p.t.Helper()
+	if _, err := fmt.Fprintln(p.stdin, line); err != nil {
+		p.t.Fatalf("%s: write: %v", p.name, err)
+	}
+}
+
+// wait returns the submatches of the first output line matching re.
+func (p *proc) wait(re string) []string {
+	p.t.Helper()
+	rx := regexp.MustCompile(re)
+	deadline := time.After(60 * time.Second)
+	for {
+		p.mu.Lock()
+		for _, l := range p.lines {
+			if m := rx.FindStringSubmatch(l); m != nil {
+				p.mu.Unlock()
+				return m
+			}
+		}
+		p.mu.Unlock()
+		select {
+		case <-p.changed:
+		case <-time.After(200 * time.Millisecond):
+		case <-deadline:
+			p.mu.Lock()
+			out := strings.Join(p.lines, "\n")
+			p.mu.Unlock()
+			p.t.Fatalf("%s: no line matching %q; output:\n%s", p.name, re, out)
+		}
+	}
+}
+
+func TestHeadlessSmoke(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs the binary")
+	}
+	bin := filepath.Join(t.TempDir(), "meshirc")
+	build := exec.Command("go", "build", "-o", bin, ".")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+
+	a := start(t, bin, "alice")
+	addr := a.wait(`^ADDR (/ip4/127\.0\.0\.1/\S+)$`)[1]
+	aid := a.wait(`^SELF (\S+)$`)[1]
+	b := start(t, bin, "bob", "--connect", addr)
+	b.wait(`^PEERS \* [1-9]`)
+
+	a.send("/create #smoke")
+	link := a.wait(`^LINK #smoke (meshirc://join/smoke\?\S+)$`)[1]
+	a.wait(`^JOINED #smoke$`)
+	b.send("/join " + link)
+	b.wait(`^JOINED #smoke$`)
+	b.wait(`^BUFFER #smoke$`)
+	a.wait(`^PEERS #smoke 1$`)
+
+	a.send("hello from alice")
+	b.wait(`^MSG #smoke alice·` + aid[len(aid)-4:] + `: hello from alice$`)
+	b.send("/me waves")
+	a.wait(`^ACTION #smoke bob·\S{4} waves$`)
+
+	src := filepath.Join(t.TempDir(), "note.txt")
+	os.WriteFile(src, []byte("file body"), 0o600)
+	a.send("/share " + src)
+	cid := b.wait(`^FILE #smoke note\.txt 9 (\S+) alice·`)[1]
+	b.send("/get " + cid[:10])
+	path := b.wait(`^TRANSFER #smoke saved (.+) \(9 B\)$`)[1]
+	if got, err := os.ReadFile(path); err != nil || string(got) != "file body" {
+		t.Fatalf("downloaded %q: %v", got, err)
+	}
+
+	b.send("/msg alice psst")
+	a.wait(`^DM @\S+ bob$`)
+	a.wait(`^MSG @\S+ bob·\S{4}: psst$`)
+	b.send("/who #smoke")
+	b.wait(`^WHO #smoke bob·\S{4} alice·\S{4}$`)
+	b.send("/bogus")
+	b.wait(`^ERROR \* unknown command`)
+	b.send("/quit")
+	select {
+	case <-b.done:
+	case <-time.After(20 * time.Second):
+		t.Fatal("bob did not quit")
+	}
+}

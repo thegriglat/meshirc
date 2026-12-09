@@ -129,3 +129,34 @@ func TestParseRejects(t *testing.T) {
 		})
 	}
 }
+
+func TestSealed(t *testing.T) {
+	pid := testPeerID(t)
+	in := Invite{Channel: "#devs", Sealed: "YWdlLWVuY3J5cHRpb24_b3JnL3Yx-abc", Inviter: pid}
+	s := in.String()
+	if !strings.Contains(s, "e=YWdlLWVuY3J5cHRpb24_b3JnL3Yx-abc") || strings.Contains(s, "k=") {
+		t.Fatalf("String = %s", s)
+	}
+	got, err := Parse(s)
+	if err != nil || got != in {
+		t.Fatalf("Parse = %+v, %v", got, err)
+	}
+	if _, err := Parse("meshirc://join/devs?k=abc&e=def"); err == nil {
+		t.Fatal("link with both k and e accepted")
+	}
+	got, err = Parse("meshirc://join/devs?e=def")
+	if err != nil || got.Sealed != "def" || got.Secret != "" {
+		t.Fatalf("Parse e-only = %+v, %v", got, err)
+	}
+}
+
+func TestValidChannel(t *testing.T) {
+	for ch, ok := range map[string]bool{
+		"#ok": true, "#": false, "ok": false, "#a b": false, "#a,b": false,
+		"#" + strings.Repeat("x", 63): true, "#" + strings.Repeat("x", 64): false,
+	} {
+		if err := ValidChannel(ch); (err == nil) != ok {
+			t.Errorf("ValidChannel(%q) = %v", ch, err)
+		}
+	}
+}
