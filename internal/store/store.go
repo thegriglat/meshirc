@@ -5,9 +5,18 @@
 package store
 
 import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/ipfs/go-cid"
+	_ "modernc.org/sqlite" // registers the "sqlite" driver
 
 	"github.com/thegriglat/meshirc/internal/mlog"
 	"github.com/thegriglat/meshirc/internal/model"
@@ -15,57 +24,426 @@ import (
 
 var _ mlog.State = (*Store)(nil)
 
+// ErrNotFound is returned by lookups (FindFile) that match nothing.
+var ErrNotFound = errors.New("store: not found")
+
+// DefaultMessageLimit is used by Messages when limit <= 0.
+const DefaultMessageLimit = 200
+
+// MinCIDPrefix is the shortest CID prefix FindFile accepts.
+const MinCIDPrefix = 6
+
+// migrations[i] upgrades the schema from user_version i to i+1.
+// Never edit an already released entry; append new ones.
+var migrations = []string{
+	`
+CREATE TABLE settings (
+	key   TEXT PRIMARY KEY,
+	value TEXT NOT NULL
+);
+CREATE TABLE channels (
+	name      TEXT PRIMARY KEY,
+	secret    TEXT NOT NULL DEFAULT '',
+	joined_at INTEGER NOT NULL
+);
+CREATE TABLE messages (
+	id        TEXT PRIMARY KEY,
+	buffer    TEXT NOT NULL,
+	author    TEXT NOT NULL,
+	nick      TEXT NOT NULL,
+	kind      TEXT NOT NULL,
+	text      TEXT NOT NULL,
+	file_json TEXT,
+	file_cid  TEXT,
+	ts        INTEGER NOT NULL,
+	clock     INTEGER NOT NULL,
+	mine      INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX messages_buffer_ts ON messages(buffer, ts, clock, id);
+CREATE INDEX messages_file_cid ON messages(buffer, file_cid) WHERE file_cid IS NOT NULL;
+CREATE TABLE nicks (
+	peer_id TEXT PRIMARY KEY,
+	nick    TEXT NOT NULL,
+	nick_lc TEXT NOT NULL,
+	ts      INTEGER NOT NULL
+);
+CREATE INDEX nicks_nick_lc ON nicks(nick_lc);
+CREATE TABLE log_known (
+	log_id TEXT NOT NULL,
+	cid    TEXT NOT NULL,
+	clock  INTEGER NOT NULL,
+	PRIMARY KEY (log_id, cid)
+) WITHOUT ROWID;
+CREATE TABLE log_heads (
+	log_id TEXT PRIMARY KEY,
+	heads  TEXT NOT NULL
+);
+`,
+}
+
 // Store is safe for concurrent use.
 type Store struct {
-	// TODO: fields
+	db *sql.DB
 }
 
 // Open opens or creates the database at path (WAL mode, migrations applied).
-func Open(path string) (*Store, error) { panic("TODO") }
-func (s *Store) Close() error          { panic("TODO") }
+func Open(path string) (*Store, error) {
+	if strings.ContainsRune(path, '?') {
+		return nil, fmt.Errorf("store: path must not contain '?': %q", path)
+	}
+	if dir := filepath.Dir(path); dir != "" {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return nil, fmt.Errorf("store: create dir: %w", err)
+		}
+	}
+	dsn := path +
+		"?_pragma=busy_timeout(5000)" +
+		"&_pragma=journal_mode(WAL)" +
+		"&_pragma=foreign_keys(ON)" +
+		"&_pragma=synchronous(NORMAL)" +
+		"&_txlock=immediate"
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, fmt.Errorf("store: open: %w", err)
+	}
+	// One connection: SQLite serializes writers anyway, and a single
+	// connection avoids SQLITE_BUSY between our own goroutines. Pragmas are
+	// per-connection, so keep it alive forever.
+	db.SetMaxOpenConns(1)
+	db.SetMaxIdleConns(1)
+	db.SetConnMaxLifetime(0)
+	db.SetConnMaxIdleTime(0)
+
+	s := &Store{db: db}
+	if err := s.migrate(); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+func (s *Store) migrate() error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return fmt.Errorf("store: migrate: %w", err)
+	}
+	defer tx.Rollback()
+	var v int
+	if err := tx.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
+		return fmt.Errorf("store: read user_version: %w", err)
+	}
+	if v > len(migrations) {
+		return fmt.Errorf("store: database schema version %d is newer than supported %d", v, len(migrations))
+	}
+	if v == len(migrations) {
+		return nil
+	}
+	for i := v; i < len(migrations); i++ {
+		if _, err := tx.Exec(migrations[i]); err != nil {
+			return fmt.Errorf("store: migration %d: %w", i+1, err)
+		}
+	}
+	if _, err := tx.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, len(migrations))); err != nil {
+		return fmt.Errorf("store: set user_version: %w", err)
+	}
+	return tx.Commit()
+}
+
+func (s *Store) Close() error { return s.db.Close() }
+
+func toNanos(t time.Time) int64 {
+	if t.IsZero() {
+		return 0
+	}
+	return t.UnixNano()
+}
+
+func fromNanos(n int64) time.Time {
+	if n == 0 {
+		return time.Time{}
+	}
+	return time.Unix(0, n).UTC()
+}
 
 // --- settings (key/value) ---
 
-func (s *Store) Setting(key string) (string, error) { panic("TODO") } // "" if unset
-func (s *Store) SetSetting(key, value string) error { panic("TODO") }
+func (s *Store) Setting(key string) (string, error) { // "" if unset
+	var v string
+	err := s.db.QueryRow(`SELECT value FROM settings WHERE key = ?`, key).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return v, err
+}
+
+func (s *Store) SetSetting(key, value string) error {
+	_, err := s.db.Exec(`INSERT INTO settings(key, value) VALUES(?, ?)
+		ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, value)
+	return err
+}
 
 // --- channels ---
 
-func (s *Store) SaveChannel(c model.Channel) error  { panic("TODO") } // upsert by Name
-func (s *Store) DeleteChannel(name string) error    { panic("TODO") }
-func (s *Store) Channels() ([]model.Channel, error) { panic("TODO") } // ordered by JoinedAt
+func (s *Store) SaveChannel(c model.Channel) error { // upsert by Name
+	_, err := s.db.Exec(`INSERT INTO channels(name, secret, joined_at) VALUES(?, ?, ?)
+		ON CONFLICT(name) DO UPDATE SET secret = excluded.secret, joined_at = excluded.joined_at`,
+		c.Name, c.Secret, toNanos(c.JoinedAt))
+	return err
+}
+
+func (s *Store) DeleteChannel(name string) error {
+	_, err := s.db.Exec(`DELETE FROM channels WHERE name = ?`, name)
+	return err
+}
+
+func (s *Store) Channels() ([]model.Channel, error) { // ordered by JoinedAt
+	rows, err := s.db.Query(`SELECT name, secret, joined_at FROM channels ORDER BY joined_at, name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []model.Channel
+	for rows.Next() {
+		var c model.Channel
+		var ts int64
+		if err := rows.Scan(&c.Name, &c.Secret, &ts); err != nil {
+			return nil, err
+		}
+		c.JoinedAt = fromNanos(ts)
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
 
 // --- messages ---
 
+const msgCols = `id, buffer, author, nick, kind, text, file_json, ts, clock, mine`
+
+type scanner interface{ Scan(dest ...any) error }
+
+func scanMessage(r scanner) (model.Message, error) {
+	var (
+		m        model.Message
+		fileJSON sql.NullString
+		ts       int64
+		clock    int64
+		mine     bool
+	)
+	if err := r.Scan(&m.ID, &m.Buffer, &m.Author, &m.Nick, &m.Kind, &m.Text, &fileJSON, &ts, &clock, &mine); err != nil {
+		return m, err
+	}
+	if fileJSON.Valid {
+		var f model.FileRef
+		if err := json.Unmarshal([]byte(fileJSON.String), &f); err != nil {
+			return m, fmt.Errorf("store: message %s: bad file_json: %w", m.ID, err)
+		}
+		m.File = &f
+	}
+	m.TS = fromNanos(ts)
+	m.Clock = uint64(clock)
+	m.Mine = mine
+	return m, nil
+}
+
 // AddMessage inserts m; returns false (no error) if m.ID already exists.
-func (s *Store) AddMessage(m model.Message) (bool, error) { panic("TODO") }
+func (s *Store) AddMessage(m model.Message) (bool, error) {
+	var fileJSON, fileCID any
+	if m.File != nil {
+		b, err := json.Marshal(m.File)
+		if err != nil {
+			return false, err
+		}
+		fileJSON = string(b)
+		fileCID = m.File.CID
+	}
+	res, err := s.db.Exec(`INSERT INTO messages(`+msgCols+`, file_cid)
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(id) DO NOTHING`,
+		m.ID, m.Buffer, m.Author, m.Nick, m.Kind, m.Text, fileJSON,
+		toNanos(m.TS), int64(m.Clock), m.Mine, fileCID)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return n == 1, nil
+}
 
 // Messages returns up to limit messages of buffer ordered oldest→newest,
 // ordered by (TS, Clock, ID). If before is non-zero only messages with
 // TS < before are considered (for scrollback paging); the newest ones win.
+// limit <= 0 means DefaultMessageLimit.
 func (s *Store) Messages(buffer string, limit int, before time.Time) ([]model.Message, error) {
-	panic("TODO")
+	if limit <= 0 {
+		limit = DefaultMessageLimit
+	}
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if before.IsZero() {
+		rows, err = s.db.Query(`SELECT `+msgCols+` FROM messages WHERE buffer = ?
+			ORDER BY ts DESC, clock DESC, id DESC LIMIT ?`, buffer, limit)
+	} else {
+		rows, err = s.db.Query(`SELECT `+msgCols+` FROM messages WHERE buffer = ? AND ts < ?
+			ORDER BY ts DESC, clock DESC, id DESC LIMIT ?`, buffer, before.UnixNano(), limit)
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []model.Message
+	for rows.Next() {
+		m, err := scanMessage(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	slices.Reverse(out)
+	return out, nil
 }
 
 // FindFile returns the newest message in buffer whose file CID equals cid or
 // starts with prefix cid (len ≥ 6). Ambiguous prefix = error.
-func (s *Store) FindFile(buffer, cidOrPrefix string) (model.Message, error) { panic("TODO") }
+// No match returns ErrNotFound.
+func (s *Store) FindFile(buffer, cidOrPrefix string) (model.Message, error) {
+	const newest = ` ORDER BY ts DESC, clock DESC, id DESC LIMIT 1`
+	if cidOrPrefix == "" {
+		return model.Message{}, fmt.Errorf("store: empty file CID")
+	}
+	// Exact match wins regardless of length.
+	m, err := scanMessage(s.db.QueryRow(`SELECT `+msgCols+` FROM messages
+		WHERE buffer = ? AND kind = ? AND file_cid = ?`+newest,
+		buffer, model.KindFile, cidOrPrefix))
+	if err == nil {
+		return m, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return model.Message{}, err
+	}
+	if len(cidOrPrefix) < MinCIDPrefix {
+		return model.Message{}, fmt.Errorf("store: file CID prefix %q too short (min %d chars)", cidOrPrefix, MinCIDPrefix)
+	}
+	const prefixWhere = ` WHERE buffer = ? AND kind = ? AND substr(file_cid, 1, ?) = ?`
+	args := []any{buffer, model.KindFile, len(cidOrPrefix), cidOrPrefix}
+	var distinct int
+	if err := s.db.QueryRow(`SELECT COUNT(DISTINCT file_cid) FROM messages`+prefixWhere, args...).Scan(&distinct); err != nil {
+		return model.Message{}, err
+	}
+	switch {
+	case distinct == 0:
+		return model.Message{}, ErrNotFound
+	case distinct > 1:
+		return model.Message{}, fmt.Errorf("store: file CID prefix %q is ambiguous (%d files)", cidOrPrefix, distinct)
+	}
+	return scanMessage(s.db.QueryRow(`SELECT `+msgCols+` FROM messages`+prefixWhere+newest, args...))
+}
 
 // --- peers / nicks ---
 
 // SeenNick records that peerID used nick at ts (keeps the newest per peer).
-func (s *Store) SeenNick(peerID, nick string, ts time.Time) error { panic("TODO") }
+func (s *Store) SeenNick(peerID, nick string, ts time.Time) error {
+	_, err := s.db.Exec(`INSERT INTO nicks(peer_id, nick, nick_lc, ts) VALUES(?, ?, ?, ?)
+		ON CONFLICT(peer_id) DO UPDATE SET nick = excluded.nick, nick_lc = excluded.nick_lc, ts = excluded.ts
+		WHERE excluded.ts >= nicks.ts`,
+		peerID, nick, strings.ToLower(nick), toNanos(ts))
+	return err
+}
 
 // NickOf returns the last known nick of a peer ("" if unknown).
-func (s *Store) NickOf(peerID string) (string, error) { panic("TODO") }
+func (s *Store) NickOf(peerID string) (string, error) {
+	var n string
+	err := s.db.QueryRow(`SELECT nick FROM nicks WHERE peer_id = ?`, peerID).Scan(&n)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return n, err
+}
 
 // PeersByNick returns peer IDs whose last known nick equals nick
 // (case-insensitive), newest first.
-func (s *Store) PeersByNick(nick string) ([]string, error) { panic("TODO") }
+func (s *Store) PeersByNick(nick string) ([]string, error) {
+	rows, err := s.db.Query(`SELECT peer_id FROM nicks WHERE nick_lc = ? ORDER BY ts DESC, peer_id`,
+		strings.ToLower(nick))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var p string
+		if err := rows.Scan(&p); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
 
 // --- mlog.State ---
 
-func (s *Store) IsKnown(logID string, c cid.Cid) (bool, error)         { panic("TODO") }
-func (s *Store) MarkKnown(logID string, c cid.Cid, clock uint64) error { panic("TODO") }
-func (s *Store) Heads(logID string) ([]cid.Cid, error)                 { panic("TODO") }
-func (s *Store) SetHeads(logID string, heads []cid.Cid) error          { panic("TODO") }
+func (s *Store) IsKnown(logID string, c cid.Cid) (bool, error) {
+	var one int
+	err := s.db.QueryRow(`SELECT 1 FROM log_known WHERE log_id = ? AND cid = ?`, logID, c.String()).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+func (s *Store) MarkKnown(logID string, c cid.Cid, clock uint64) error {
+	_, err := s.db.Exec(`INSERT INTO log_known(log_id, cid, clock) VALUES(?, ?, ?)
+		ON CONFLICT(log_id, cid) DO NOTHING`, logID, c.String(), int64(clock))
+	return err
+}
+
+// Heads returns the stored heads of logID sorted by CID string (nil if none).
+func (s *Store) Heads(logID string) ([]cid.Cid, error) {
+	var raw string
+	err := s.db.QueryRow(`SELECT heads FROM log_heads WHERE log_id = ?`, logID).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var strs []string
+	if err := json.Unmarshal([]byte(raw), &strs); err != nil {
+		return nil, fmt.Errorf("store: log %s: bad heads: %w", logID, err)
+	}
+	if len(strs) == 0 {
+		return nil, nil
+	}
+	out := make([]cid.Cid, 0, len(strs))
+	for _, str := range strs {
+		c, err := cid.Decode(str)
+		if err != nil {
+			return nil, fmt.Errorf("store: log %s: bad head %q: %w", logID, str, err)
+		}
+		out = append(out, c)
+	}
+	return out, nil
+}
+
+// SetHeads replaces the heads of logID (stored sorted, deduplicated).
+func (s *Store) SetHeads(logID string, heads []cid.Cid) error {
+	strs := make([]string, 0, len(heads))
+	for _, c := range heads {
+		strs = append(strs, c.String())
+	}
+	slices.Sort(strs)
+	strs = slices.Compact(strs)
+	b, err := json.Marshal(strs)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(`INSERT INTO log_heads(log_id, heads) VALUES(?, ?)
+		ON CONFLICT(log_id) DO UPDATE SET heads = excluded.heads`, logID, string(b))
+	return err
+}
