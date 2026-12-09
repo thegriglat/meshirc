@@ -1,0 +1,885 @@
+package tui
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/charmbracelet/bubbles/textinput"
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+
+	"github.com/thegriglat/meshirc/internal/chat"
+	"github.com/thegriglat/meshirc/internal/model"
+)
+
+const (
+	historyPage    = 200
+	maxInputHist   = 500
+	sidebarMaxW    = 20
+	sidebarMinTerm = 40 // hide the sidebar below this terminal width
+)
+
+// --- messages ---
+
+type eventMsg struct{ ev chat.Event }
+type eventsClosedMsg struct{}
+
+// channelsMsg carries the initially joined channels.
+type channelsMsg struct{ chans []model.Channel }
+
+// historyMsg carries a History result. older = scrollback page.
+type historyMsg struct {
+	buffer string
+	msgs   []model.Message
+	older  bool
+	err    error
+}
+
+// lineMsg appends a notice (or error, when err != nil) to a buffer.
+type lineMsg struct {
+	buffer string
+	text   string
+	err    error
+}
+
+// openMsg makes sure a buffer exists, optionally switches to it and adds a
+// notice line there.
+type openMsg struct {
+	buffer string
+	focus  bool
+	text   string
+}
+
+type nickMsg struct{ nick string }
+
+// completion holds the state of an in-progress Tab completion.
+type completion struct {
+	active bool
+	head   []rune // input before the completed word
+	tail   []rune // input after the cursor
+	cands  []string
+	idx    int
+	atBOL  bool
+	last   string // input value after the last completion
+}
+
+// Model is the bubbletea model of the UI.
+type Model struct {
+	b      chat.Backend
+	ctx    context.Context
+	cancel context.CancelFunc
+
+	buffers []*buffer
+	cur     int
+
+	input   textinput.Model
+	hist    []string
+	histIdx int
+	draft   string
+	comp    completion
+
+	width, height int
+
+	nick, selfID string
+	peers        map[string]int
+
+	listen        bool            // arm the event listener (false in tests)
+	pendingSwitch map[string]bool // channels the user asked to join
+	pendingLink   bool            // /join <link> in flight: focus next EvJoined
+	quitting      bool
+}
+
+func newModel(b chat.Backend, listen bool) *Model {
+	ctx, cancel := context.WithCancel(context.Background())
+	ti := textinput.New()
+	ti.Prompt = "> "
+	ti.CharLimit = 4000
+	ti.Focus()
+	m := &Model{
+		b:             b,
+		ctx:           ctx,
+		cancel:        cancel,
+		input:         ti,
+		nick:          b.Nick(),
+		selfID:        b.SelfID(),
+		peers:         map[string]int{},
+		listen:        listen,
+		pendingSwitch: map[string]bool{},
+		width:         80,
+		height:        24,
+	}
+	m.buffers = []*buffer{newBuffer("", "status")}
+	m.status().items = append(m.status().items, &item{kind: itemNotice, ts: time.Now(),
+		text: "welcome to meshirc — /join #chan to start, /help for commands"})
+	return m
+}
+
+// Init implements tea.Model.
+func (m *Model) Init() tea.Cmd {
+	cmds := []tea.Cmd{textinput.Blink, m.loadChannelsCmd()}
+	if m.listen {
+		cmds = append(cmds, m.waitEvent())
+	}
+	return tea.Batch(cmds...)
+}
+
+func (m *Model) waitEvent() tea.Cmd {
+	ch := m.b.Events()
+	return func() tea.Msg {
+		ev, ok := <-ch
+		if !ok {
+			return eventsClosedMsg{}
+		}
+		return eventMsg{ev}
+	}
+}
+
+func (m *Model) loadChannelsCmd() tea.Cmd {
+	b := m.b
+	return func() tea.Msg { return channelsMsg{b.Channels()} }
+}
+
+func (m *Model) historyCmd(buf string, before time.Time) tea.Cmd {
+	b := m.b
+	older := !before.IsZero()
+	var bn int64
+	if older {
+		// +1ns: include messages sharing the oldest timestamp; dupes are
+		// dropped by ID.
+		bn = before.UnixNano() + 1
+	}
+	return func() tea.Msg {
+		msgs, err := b.History(buf, historyPage, bn)
+		return historyMsg{buffer: buf, msgs: msgs, older: older, err: err}
+	}
+}
+
+// --- buffer helpers ---
+
+func (m *Model) status() *buffer  { return m.buffers[0] }
+func (m *Model) current() *buffer { return m.buffers[m.cur] }
+
+func (m *Model) find(name string) (int, *buffer) {
+	for i, b := range m.buffers {
+		if b.name == name {
+			return i, b
+		}
+	}
+	return -1, nil
+}
+
+// ensure returns the buffer called name, creating it if needed. Channels are
+// kept before DMs in the sidebar.
+func (m *Model) ensure(name string) (*buffer, bool) {
+	if _, b := m.find(name); b != nil {
+		return b, false
+	}
+	title := name
+	if strings.HasPrefix(name, "@") {
+		title = dmTitle(m.b.NickOf(name[1:]), name[1:])
+	}
+	nb := newBuffer(name, title)
+	pos := len(m.buffers)
+	if nb.isChannel() {
+		for i, b := range m.buffers {
+			if b.isDM() {
+				pos = i
+				break
+			}
+		}
+	}
+	m.buffers = append(m.buffers, nil)
+	copy(m.buffers[pos+1:], m.buffers[pos:])
+	m.buffers[pos] = nb
+	if pos <= m.cur {
+		m.cur++ // keep the same buffer focused
+	}
+	return nb, true
+}
+
+// dmTitle renders the sidebar title of a DM buffer: "@nick·abcd".
+func dmTitle(nick, peerID string) string {
+	nick = sanitize(nick)
+	if nick == "" || nick == shortID(peerID) {
+		return "@" + shortID(peerID)
+	}
+	if strings.Contains(nick, "·") {
+		return "@" + nick
+	}
+	return "@" + displayNick(nick, peerID)
+}
+
+func (m *Model) closeBuffer(name string) {
+	i, _ := m.find(name)
+	if i <= 0 {
+		return
+	}
+	m.buffers = append(m.buffers[:i], m.buffers[i+1:]...)
+	if m.cur >= i && m.cur > 0 {
+		m.cur--
+	}
+}
+
+func (m *Model) focus(i int) {
+	if i < 0 || i >= len(m.buffers) {
+		return
+	}
+	m.cur = i
+	b := m.buffers[i]
+	b.unread, b.highlight, b.activity = 0, false, false
+	m.comp = completion{}
+}
+
+func (m *Model) focusName(name string) {
+	if i, _ := m.find(name); i >= 0 {
+		m.focus(i)
+	}
+}
+
+// addLine appends a notice/error/transfer line to buffer name (unknown
+// channel buffers fall back to status).
+func (m *Model) addLine(name string, kind itemKind, text string) {
+	b := m.lineTarget(name)
+	if b == nil {
+		b = m.status()
+		if name != "" {
+			text = "[" + name + "] " + text
+		}
+	}
+	it := &item{kind: kind, ts: time.Now(), text: sanitize(text)}
+	m.appendItem(b, it)
+	if b != m.current() {
+		b.activity = true
+	}
+}
+
+func (m *Model) lineTarget(name string) *buffer {
+	if name == "" {
+		return m.status()
+	}
+	if _, b := m.find(name); b != nil {
+		return b
+	}
+	if strings.HasPrefix(name, "@") {
+		b, _ := m.ensure(name)
+		return b
+	}
+	return nil
+}
+
+func (m *Model) appendItem(b *buffer, it *item) {
+	b.insert(it)
+	m.adjustScroll(b, it)
+}
+
+// adjustScroll keeps a scrolled-up view stable when lines are inserted below
+// the visible part.
+func (m *Model) adjustScroll(b *buffer, it *item) {
+	if b.scroll > 0 {
+		b.scroll += len(it.render(m.timelineWidth(), m.nick))
+	}
+}
+
+func (m *Model) addMessage(msg model.Message) {
+	b, _ := m.ensure(msg.Buffer)
+	if b.isDM() && !msg.Mine && msg.Nick != "" {
+		b.title = dmTitle(msg.Nick, msg.Author)
+	}
+	it := b.addMessage(msg, m.nick)
+	if it == nil {
+		return
+	}
+	m.adjustScroll(b, it)
+	if b == m.current() || msg.Mine {
+		return
+	}
+	b.unread++
+	if it.highlight || b.isDM() {
+		b.highlight = true
+	}
+}
+
+// --- update ---
+
+// Update implements tea.Model.
+func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.width, m.height = max(msg.Width, 0), max(msg.Height, 0)
+		m.input.Width = max(m.width-lipgloss.Width(m.input.Prompt)-1, 1)
+		m.clampScroll(m.current())
+		return m, nil
+
+	case tea.KeyMsg:
+		return m.handleKey(msg)
+
+	case eventMsg:
+		cmd := m.handleEvent(msg.ev)
+		if m.listen {
+			cmd = tea.Batch(cmd, m.waitEvent())
+		}
+		return m, cmd
+
+	case syntheticEvent:
+		return m, m.handleEvent(msg.ev)
+
+	case eventsClosedMsg:
+		m.addLine("", itemError, "backend event stream closed")
+		return m, nil
+
+	case channelsMsg:
+		var cmds []tea.Cmd
+		for _, c := range msg.chans {
+			if _, created := m.ensure(c.Name); created {
+				cmds = append(cmds, m.historyCmd(c.Name, time.Time{}))
+			}
+		}
+		return m, tea.Batch(cmds...)
+
+	case historyMsg:
+		m.applyHistory(msg)
+		return m, nil
+
+	case lineMsg:
+		if msg.err != nil {
+			m.addLine(msg.buffer, itemError, msg.err.Error())
+		} else if msg.text != "" {
+			m.addLine(msg.buffer, itemNotice, msg.text)
+		}
+		return m, nil
+
+	case openMsg:
+		b, created := m.ensure(msg.buffer)
+		var cmd tea.Cmd
+		if created && !b.isStatus() {
+			cmd = m.historyCmd(msg.buffer, time.Time{})
+		}
+		if msg.focus {
+			m.focusName(msg.buffer)
+		}
+		if msg.text != "" {
+			m.addLine(msg.buffer, itemNotice, msg.text)
+		}
+		return m, cmd
+
+	case nickMsg:
+		m.nick = msg.nick
+		return m, nil
+	}
+
+	var cmd tea.Cmd
+	m.input, cmd = m.input.Update(msg)
+	return m, cmd
+}
+
+func (m *Model) applyHistory(msg historyMsg) {
+	_, b := m.find(msg.buffer)
+	if b == nil {
+		return
+	}
+	if msg.older {
+		b.loadingOlder = false
+	}
+	if msg.err != nil {
+		m.addLine(msg.buffer, itemError, "history: "+msg.err.Error())
+		return
+	}
+	added := 0
+	for _, mm := range msg.msgs {
+		mm.Buffer = msg.buffer
+		// older lines land above the view: the offset from the bottom
+		// stays valid, so no scroll adjustment.
+		if it := b.addMessage(mm, m.nick); it != nil {
+			added++
+		}
+	}
+	if msg.older && added == 0 {
+		b.noMoreHistory = true
+		m.addLine(msg.buffer, itemNotice, "beginning of history")
+	}
+}
+
+func (m *Model) handleEvent(ev chat.Event) tea.Cmd {
+	switch ev.Type {
+	case chat.EvMessage:
+		if ev.Msg != nil {
+			msg := *ev.Msg
+			if msg.Buffer == "" {
+				msg.Buffer = ev.Buffer
+			}
+			if msg.Buffer == "" {
+				return nil
+			}
+			m.addMessage(msg)
+		}
+	case chat.EvJoined:
+		if ev.Buffer == "" {
+			return nil
+		}
+		_, created := m.ensure(ev.Buffer)
+		if m.pendingSwitch[ev.Buffer] || m.pendingLink {
+			delete(m.pendingSwitch, ev.Buffer)
+			m.pendingLink = false
+			m.focusName(ev.Buffer)
+		}
+		if created {
+			return m.historyCmd(ev.Buffer, time.Time{})
+		}
+	case chat.EvParted:
+		m.closeBuffer(ev.Buffer)
+		delete(m.peers, ev.Buffer)
+	case chat.EvNotice:
+		m.addLine(ev.Buffer, itemNotice, ev.Text)
+	case chat.EvError:
+		m.addLine(ev.Buffer, itemError, ev.Text)
+	case chat.EvTransfer:
+		m.addLine(ev.Buffer, itemTransfer, ev.Text)
+	case chat.EvPeers:
+		m.peers[ev.Buffer] = ev.Count
+	case chat.EvNick:
+		if ev.Text != "" {
+			m.nick = ev.Text
+			m.addLine("", itemNotice, "you are now known as "+ev.Text)
+		}
+	case chat.EvDMOpened:
+		if strings.HasPrefix(ev.Buffer, "@") {
+			b, _ := m.ensure(ev.Buffer)
+			if ev.Text != "" {
+				b.title = dmTitle(ev.Text, ev.Buffer[1:])
+			}
+		}
+	}
+	return nil
+}
+
+func (m *Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
+	if k.Type != tea.KeyTab {
+		m.comp.active = false
+	}
+	switch k.Type {
+	case tea.KeyCtrlC:
+		return m, m.quit()
+	case tea.KeyEnter:
+		return m, m.submit()
+	case tea.KeyCtrlN:
+		m.focus((m.cur + 1) % len(m.buffers))
+		return m, nil
+	case tea.KeyCtrlP:
+		m.focus((m.cur - 1 + len(m.buffers)) % len(m.buffers))
+		return m, nil
+	case tea.KeyTab:
+		m.complete()
+		return m, nil
+	case tea.KeyUp:
+		m.histPrev()
+		return m, nil
+	case tea.KeyDown:
+		m.histNext()
+		return m, nil
+	case tea.KeyPgUp:
+		return m, m.pageUp()
+	case tea.KeyPgDown:
+		m.pageDown()
+		return m, nil
+	case tea.KeyRunes:
+		if k.Alt && len(k.Runes) == 1 && k.Runes[0] >= '1' && k.Runes[0] <= '9' {
+			m.focus(int(k.Runes[0] - '1'))
+			return m, nil
+		}
+	}
+	var cmd tea.Cmd
+	m.input, cmd = m.input.Update(k)
+	return m, cmd
+}
+
+func (m *Model) quit() tea.Cmd {
+	if m.quitting {
+		return nil
+	}
+	m.quitting = true
+	m.cancel()
+	b := m.b
+	return func() tea.Msg {
+		_ = b.Close()
+		return tea.QuitMsg{}
+	}
+}
+
+// --- scrolling ---
+
+func (m *Model) timelineWidth() int {
+	w := m.width
+	if sw := m.sidebarWidth(); sw > 0 {
+		w -= sw + 1
+	}
+	return max(w, 1)
+}
+
+func (m *Model) timelineHeight() int { return max(m.height-2, 0) }
+
+func (m *Model) sidebarWidth() int {
+	if m.width < sidebarMinTerm {
+		return 0
+	}
+	w := 8
+	for i, b := range m.buffers {
+		if n := lipgloss.Width(fmt.Sprintf("%d %s", i+1, b.title)) + 4; n > w {
+			w = n
+		}
+	}
+	return min(w, sidebarMaxW, m.width/4)
+}
+
+func (m *Model) bufferLines(b *buffer) []string {
+	w := m.timelineWidth()
+	var out []string
+	for _, it := range b.items {
+		out = append(out, it.render(w, m.nick)...)
+	}
+	return out
+}
+
+func (m *Model) maxScroll(b *buffer) int {
+	return max(len(m.bufferLines(b))-m.timelineHeight(), 0)
+}
+
+func (m *Model) clampScroll(b *buffer) {
+	b.scroll = max(min(b.scroll, m.maxScroll(b)), 0)
+}
+
+func (m *Model) pageUp() tea.Cmd {
+	b := m.current()
+	page := max(m.timelineHeight()-1, 1)
+	ms := m.maxScroll(b)
+	atTop := b.scroll >= ms
+	b.scroll = min(b.scroll+page, ms)
+	if atTop && !b.isStatus() && !b.loadingOlder && !b.noMoreHistory {
+		b.loadingOlder = true
+		return m.historyCmd(b.name, b.oldestTSOrNow())
+	}
+	return nil
+}
+
+func (b *buffer) oldestTSOrNow() time.Time {
+	if t := b.oldestTS(); !t.IsZero() {
+		return t
+	}
+	return time.Now()
+}
+
+func (m *Model) pageDown() {
+	b := m.current()
+	page := max(m.timelineHeight()-1, 1)
+	b.scroll = max(b.scroll-page, 0)
+}
+
+// --- input history ---
+
+func (m *Model) histPrev() {
+	if m.histIdx == 0 || len(m.hist) == 0 {
+		return
+	}
+	if m.histIdx == len(m.hist) {
+		m.draft = m.input.Value()
+	}
+	m.histIdx--
+	m.input.SetValue(m.hist[m.histIdx])
+	m.input.CursorEnd()
+}
+
+func (m *Model) histNext() {
+	if m.histIdx >= len(m.hist) {
+		return
+	}
+	m.histIdx++
+	if m.histIdx == len(m.hist) {
+		m.input.SetValue(m.draft)
+	} else {
+		m.input.SetValue(m.hist[m.histIdx])
+	}
+	m.input.CursorEnd()
+}
+
+// --- completion ---
+
+func (m *Model) complete() {
+	if m.comp.active && len(m.comp.cands) > 0 && m.input.Value() == m.comp.last {
+		m.comp.idx = (m.comp.idx + 1) % len(m.comp.cands)
+		m.applyCompletion()
+		return
+	}
+	val := []rune(m.input.Value())
+	pos := min(m.input.Position(), len(val))
+	start := pos
+	for start > 0 && val[start-1] != ' ' {
+		start--
+	}
+	prefix := strings.ToLower(string(val[start:pos]))
+	b := m.current()
+	var who []string
+	if b.isChannel() {
+		who = m.b.Who(b.name)
+	}
+	var seen []string
+	for n := range b.nicks {
+		seen = append(seen, n)
+	}
+	if b.isDM() {
+		seen = append(seen, strings.TrimPrefix(b.title, "@"))
+	}
+	var cands []string
+	for _, c := range completionCandidates(who, seen) {
+		if strings.EqualFold(c, m.nick) && prefix == "" {
+			continue
+		}
+		if strings.HasPrefix(strings.ToLower(c), prefix) {
+			cands = append(cands, c)
+		}
+	}
+	if len(cands) == 0 {
+		return
+	}
+	m.comp = completion{
+		active: true,
+		head:   append([]rune(nil), val[:start]...),
+		tail:   append([]rune(nil), val[pos:]...),
+		cands:  cands,
+		atBOL:  start == 0,
+	}
+	m.applyCompletion()
+}
+
+func (m *Model) applyCompletion() {
+	c := m.comp
+	word := c.cands[c.idx]
+	sep := " "
+	if c.atBOL {
+		sep = ": "
+	}
+	tail := string(c.tail)
+	if strings.HasPrefix(tail, " ") {
+		sep = strings.TrimSuffix(sep, " ")
+	}
+	ins := string(c.head) + word + sep
+	m.input.SetValue(ins + tail)
+	m.input.SetCursor(len([]rune(ins)))
+	m.comp.last = m.input.Value()
+}
+
+// --- submit ---
+
+func (m *Model) submit() tea.Cmd {
+	line := m.input.Value()
+	m.input.SetValue("")
+	if strings.TrimSpace(line) != "" {
+		if len(m.hist) == 0 || m.hist[len(m.hist)-1] != line {
+			m.hist = append(m.hist, line)
+			if len(m.hist) > maxInputHist {
+				m.hist = m.hist[len(m.hist)-maxInputHist:]
+			}
+		}
+	}
+	m.histIdx, m.draft = len(m.hist), ""
+	cmd, err := ParseCommand(line)
+	if err != nil {
+		m.addLine(m.current().name, itemError, err.Error())
+		return nil
+	}
+	m.current().scroll = 0
+	return m.execute(cmd)
+}
+
+var errNoChannel = errors.New("join a channel first (/join #chan)")
+
+// targetChannel resolves an optional channel argument against the current
+// buffer.
+func (m *Model) targetChannel(ch string) (string, error) {
+	if ch != "" {
+		return ch, nil
+	}
+	if b := m.current(); b.isChannel() {
+		return b.name, nil
+	}
+	return "", errors.New("not in a channel buffer: name a #channel")
+}
+
+// do runs a backend call in a tea.Cmd and reports errors to buffer.
+func (m *Model) do(buffer string, f func(ctx context.Context) (tea.Msg, error)) tea.Cmd {
+	ctx := m.ctx
+	return func() tea.Msg {
+		msg, err := f(ctx)
+		if err != nil {
+			return lineMsg{buffer: buffer, err: err}
+		}
+		return msg
+	}
+}
+
+func (m *Model) execute(c Command) tea.Cmd {
+	b := m.b
+	cur := m.current()
+	here := cur.name
+	fail := func(err error) tea.Cmd {
+		m.addLine(here, itemError, err.Error())
+		return nil
+	}
+	switch c.Kind {
+	case CmdNone:
+		return nil
+
+	case CmdText, CmdMe:
+		if !cur.isChannel() && !cur.isDM() {
+			return fail(errNoChannel)
+		}
+		kind := model.KindText
+		if c.Kind == CmdMe {
+			kind = model.KindAction
+		}
+		return m.do(here, func(ctx context.Context) (tea.Msg, error) {
+			return nil, b.Send(ctx, here, kind, c.Text)
+		})
+
+	case CmdJoin:
+		m.pendingSwitch[c.Channel] = true
+		return m.do(here, func(ctx context.Context) (tea.Msg, error) {
+			if err := b.Join(ctx, c.Channel, c.Secret); err != nil {
+				return nil, err
+			}
+			return openMsg{buffer: c.Channel, focus: true}, nil
+		})
+
+	case CmdJoinLink:
+		m.pendingLink = true
+		return m.do(here, func(ctx context.Context) (tea.Msg, error) {
+			return nil, b.JoinLink(ctx, c.Link)
+		})
+
+	case CmdCreate:
+		m.pendingSwitch[c.Channel] = true
+		return m.do(here, func(ctx context.Context) (tea.Msg, error) {
+			link, err := b.Create(ctx, c.Channel)
+			if err != nil {
+				return nil, err
+			}
+			return openMsg{buffer: c.Channel, focus: true,
+				text: "created private channel " + c.Channel + ", invite link: " + link}, nil
+		})
+
+	case CmdPart:
+		ch, err := m.targetChannel(c.Channel)
+		if err != nil {
+			return fail(err)
+		}
+		return m.do(here, func(context.Context) (tea.Msg, error) {
+			if err := b.Part(ch); err != nil {
+				return nil, err
+			}
+			return eventMsgNoRearm(chat.Event{Type: chat.EvParted, Buffer: ch}), nil
+		})
+
+	case CmdNick:
+		return m.do(here, func(context.Context) (tea.Msg, error) {
+			if err := b.SetNick(c.Nick); err != nil {
+				return nil, err
+			}
+			return nickMsg{c.Nick}, nil
+		})
+
+	case CmdMsg:
+		return m.do(here, func(ctx context.Context) (tea.Msg, error) {
+			buf, err := b.Msg(ctx, c.Target, c.Text)
+			if err != nil {
+				return nil, err
+			}
+			return openMsg{buffer: buf, focus: true}, nil
+		})
+
+	case CmdInvite:
+		ch, err := m.targetChannel(c.Channel)
+		if err != nil {
+			return fail(err)
+		}
+		return m.do(here, func(ctx context.Context) (tea.Msg, error) {
+			if err := b.Invite(ctx, c.Target, ch); err != nil {
+				return nil, err
+			}
+			return lineMsg{buffer: here, text: "invited " + c.Target + " to " + ch}, nil
+		})
+
+	case CmdLink:
+		ch, err := m.targetChannel(c.Channel)
+		if err != nil {
+			return fail(err)
+		}
+		return m.do(here, func(context.Context) (tea.Msg, error) {
+			link, err := b.InviteLink(ch)
+			if err != nil {
+				return nil, err
+			}
+			return lineMsg{buffer: here, text: "invite link for " + ch + ": " + link}, nil
+		})
+
+	case CmdShare:
+		if !cur.isChannel() {
+			return fail(errors.New("/share works in a channel buffer"))
+		}
+		m.addLine(here, itemNotice, "sharing "+c.Path+" …")
+		return m.do(here, func(ctx context.Context) (tea.Msg, error) {
+			return nil, b.Share(ctx, here, c.Path)
+		})
+
+	case CmdGet:
+		if cur.isStatus() {
+			return fail(errors.New("/get works in the buffer where the file was shared"))
+		}
+		return m.do(here, func(ctx context.Context) (tea.Msg, error) {
+			return nil, b.Get(ctx, here, c.CID, c.Dir)
+		})
+
+	case CmdWho:
+		ch, err := m.targetChannel(c.Channel)
+		if err != nil {
+			return fail(err)
+		}
+		return m.do(here, func(context.Context) (tea.Msg, error) {
+			who := b.Who(ch)
+			if len(who) == 0 {
+				return lineMsg{buffer: here, text: ch + ": nobody seen yet"}, nil
+			}
+			return lineMsg{buffer: here, text: fmt.Sprintf("%s (%d): %s", ch, len(who), strings.Join(who, " "))}, nil
+		})
+
+	case CmdPeers:
+		text := fmt.Sprintf("connected peers: %d", m.peers[""])
+		if cur.isChannel() {
+			text += fmt.Sprintf(", in %s: %d", cur.name, m.peers[cur.name])
+		}
+		m.addLine(here, itemNotice, text)
+		return nil
+
+	case CmdHelp:
+		for _, l := range helpLines {
+			m.addLine(here, itemNotice, l)
+		}
+		return nil
+
+	case CmdQuit:
+		return m.quit()
+
+	case CmdClear:
+		cur.items = nil
+		cur.scroll = 0
+		cur.noMoreHistory = true
+		return nil
+	}
+	return nil
+}
+
+// eventMsgNoRearm wraps a synthesized event; it is handled like a backend
+// event but must not re-arm the listener (that would add a second reader).
+type syntheticEvent struct{ ev chat.Event }
+
+func eventMsgNoRearm(ev chat.Event) tea.Msg { return syntheticEvent{ev} }

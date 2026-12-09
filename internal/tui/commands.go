@@ -1,0 +1,260 @@
+package tui
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"unicode"
+)
+
+// CmdKind identifies a parsed input line.
+type CmdKind int
+
+// Command kinds.
+const (
+	CmdNone     CmdKind = iota // empty line: do nothing
+	CmdText                    // plain text for the current buffer (Text)
+	CmdJoin                    // Channel, Secret
+	CmdJoinLink                // Link
+	CmdCreate                  // Channel
+	CmdPart                    // Channel ("" = current buffer)
+	CmdNick                    // Nick
+	CmdMsg                     // Target, Text
+	CmdMe                      // Text
+	CmdInvite                  // Target, Channel ("" = current buffer)
+	CmdLink                    // Channel ("" = current buffer)
+	CmdShare                   // Path (~ expanded)
+	CmdGet                     // CID, Dir (~ expanded, "" = default)
+	CmdWho                     // Channel ("" = current buffer)
+	CmdPeers
+	CmdHelp
+	CmdQuit
+	CmdClear
+)
+
+// Command is the result of parsing one input line. Only the fields relevant
+// to Kind are set.
+type Command struct {
+	Kind    CmdKind
+	Channel string
+	Secret  string
+	Link    string
+	Nick    string
+	Target  string
+	Text    string
+	Path    string
+	CID     string
+	Dir     string
+}
+
+// LinkScheme is the prefix of invite links accepted by /join.
+const LinkScheme = "meshirc://"
+
+// homeDir is overridable in tests.
+var homeDir = os.UserHomeDir
+
+// helpLines is shown by /help.
+var helpLines = []string{
+	"commands:",
+	"  /join #chan [secret]    join a channel (no secret = public)",
+	"  /join meshirc://...     join via invite link",
+	"  /create #chan           create a private channel, prints its invite link",
+	"  /part [#chan]           leave a channel",
+	"  /nick name              change your nick",
+	"  /msg nick text          direct message (opens a @ buffer)",
+	"  /me text                action",
+	"  /invite nick [#chan]    send an invite link by DM",
+	"  /link [#chan]           show the channel invite link",
+	"  /share path             share a file to the current channel",
+	"  /get <cid|prefix> [dir] download a shared file",
+	"  /who [#chan]  /peers  /clear  /help  /quit",
+	"keys: Ctrl+N/Ctrl+P or Alt+1..9 switch buffers, PgUp/PgDn scroll,",
+	"      Tab completes nicks, Up/Down input history, Ctrl+C quits",
+}
+
+// ParseCommand parses one input line into a Command. Lines not starting with
+// '/' are plain text; "//text" sends the literal "/text".
+func ParseCommand(line string) (Command, error) {
+	if strings.TrimSpace(line) == "" {
+		return Command{Kind: CmdNone}, nil
+	}
+	if !strings.HasPrefix(line, "/") {
+		return Command{Kind: CmdText, Text: line}, nil
+	}
+	if strings.HasPrefix(line, "//") {
+		return Command{Kind: CmdText, Text: line[1:]}, nil
+	}
+	name, rest := nextToken(line[1:])
+	name = strings.ToLower(name)
+	args := strings.Fields(rest)
+
+	switch name {
+	case "join", "j":
+		if len(args) == 0 {
+			return Command{}, usage("/join #chan [secret] | /join meshirc://...")
+		}
+		if strings.HasPrefix(strings.ToLower(args[0]), LinkScheme) {
+			if len(args) > 1 {
+				return Command{}, usage("/join meshirc://...")
+			}
+			return Command{Kind: CmdJoinLink, Link: args[0]}, nil
+		}
+		if len(args) > 2 {
+			return Command{}, usage("/join #chan [secret]")
+		}
+		ch, err := NormalizeChannel(args[0])
+		if err != nil {
+			return Command{}, err
+		}
+		c := Command{Kind: CmdJoin, Channel: ch}
+		if len(args) == 2 {
+			c.Secret = args[1]
+		}
+		return c, nil
+
+	case "create":
+		if len(args) != 1 {
+			return Command{}, usage("/create #chan")
+		}
+		ch, err := NormalizeChannel(args[0])
+		if err != nil {
+			return Command{}, err
+		}
+		return Command{Kind: CmdCreate, Channel: ch}, nil
+
+	case "part", "leave":
+		return optChannel(CmdPart, args, "/part [#chan]")
+
+	case "link":
+		return optChannel(CmdLink, args, "/link [#chan]")
+
+	case "who", "names":
+		return optChannel(CmdWho, args, "/who [#chan]")
+
+	case "nick":
+		if len(args) != 1 {
+			return Command{}, usage("/nick name")
+		}
+		return Command{Kind: CmdNick, Nick: args[0]}, nil
+
+	case "msg", "query":
+		target, text := nextToken(rest)
+		text = strings.TrimSpace(text)
+		if target == "" || text == "" {
+			return Command{}, usage("/msg target text")
+		}
+		return Command{Kind: CmdMsg, Target: target, Text: text}, nil
+
+	case "me":
+		text := strings.TrimSpace(rest)
+		if text == "" {
+			return Command{}, usage("/me text")
+		}
+		return Command{Kind: CmdMe, Text: text}, nil
+
+	case "invite":
+		if len(args) < 1 || len(args) > 2 {
+			return Command{}, usage("/invite target [#chan]")
+		}
+		c := Command{Kind: CmdInvite, Target: args[0]}
+		if len(args) == 2 {
+			ch, err := NormalizeChannel(args[1])
+			if err != nil {
+				return Command{}, err
+			}
+			c.Channel = ch
+		}
+		return c, nil
+
+	case "share":
+		p := strings.TrimSpace(rest)
+		if p == "" {
+			return Command{}, usage("/share path")
+		}
+		return Command{Kind: CmdShare, Path: expandHome(p)}, nil
+
+	case "get":
+		cid, dir := nextToken(rest)
+		if cid == "" {
+			return Command{}, usage("/get <cid|prefix> [dir]")
+		}
+		dir = strings.TrimSpace(dir)
+		if dir != "" {
+			dir = expandHome(dir)
+		}
+		return Command{Kind: CmdGet, CID: cid, Dir: dir}, nil
+
+	case "peers":
+		return Command{Kind: CmdPeers}, nil
+	case "help", "h", "?":
+		return Command{Kind: CmdHelp}, nil
+	case "quit", "exit", "q":
+		return Command{Kind: CmdQuit}, nil
+	case "clear":
+		return Command{Kind: CmdClear}, nil
+	case "":
+		return Command{}, errors.New("empty command (use // to send a line starting with /)")
+	}
+	return Command{}, fmt.Errorf("unknown command /%s (try /help)", name)
+}
+
+func optChannel(kind CmdKind, args []string, u string) (Command, error) {
+	switch len(args) {
+	case 0:
+		return Command{Kind: kind}, nil
+	case 1:
+		ch, err := NormalizeChannel(args[0])
+		if err != nil {
+			return Command{}, err
+		}
+		return Command{Kind: kind, Channel: ch}, nil
+	}
+	return Command{}, usage(u)
+}
+
+// NormalizeChannel adds a leading '#' if missing and rejects empty names or
+// names containing whitespace, commas or control characters.
+func NormalizeChannel(s string) (string, error) {
+	s = strings.TrimSpace(s)
+	if !strings.HasPrefix(s, "#") {
+		s = "#" + s
+	}
+	if len(s) < 2 {
+		return "", errors.New("empty channel name")
+	}
+	for _, r := range s[1:] {
+		if r == ',' || unicode.IsSpace(r) || unicode.IsControl(r) {
+			return "", fmt.Errorf("invalid channel name %q", s)
+		}
+	}
+	return s, nil
+}
+
+func usage(u string) error { return errors.New("usage: " + u) }
+
+// nextToken splits off the first whitespace-separated token of s; rest keeps
+// its inner spacing (leading whitespace removed).
+func nextToken(s string) (tok, rest string) {
+	s = strings.TrimLeftFunc(s, unicode.IsSpace)
+	i := strings.IndexFunc(s, unicode.IsSpace)
+	if i < 0 {
+		return s, ""
+	}
+	return s[:i], strings.TrimLeftFunc(s[i:], unicode.IsSpace)
+}
+
+func expandHome(p string) string {
+	if p != "~" && !strings.HasPrefix(p, "~/") {
+		return p
+	}
+	h, err := homeDir()
+	if err != nil || h == "" {
+		return p
+	}
+	if p == "~" {
+		return h
+	}
+	return filepath.Join(h, p[2:])
+}
