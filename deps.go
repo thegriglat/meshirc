@@ -5,6 +5,7 @@
 package meshirc
 
 import (
+	_ "filippo.io/age"
 	_ "github.com/charmbracelet/bubbles/textinput"
 	_ "github.com/charmbracelet/bubbles/viewport"
 	_ "github.com/charmbracelet/bubbletea"
@@ -16,7 +17,6 @@ import (
 	_ "github.com/libp2p/go-libp2p-pubsub"
 	_ "github.com/libp2p/go-libp2p/p2p/discovery/mdns"
 	_ "github.com/libp2p/go-libp2p/p2p/discovery/routing"
-	_ "filippo.io/age"
 	_ "golang.org/x/crypto/chacha20poly1305"
 	_ "golang.org/x/crypto/hkdf"
 	_ "modernc.org/sqlite"

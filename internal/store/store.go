@@ -22,18 +22,18 @@ type Store struct {
 
 // Open opens or creates the database at path (WAL mode, migrations applied).
 func Open(path string) (*Store, error) { panic("TODO") }
-func (s *Store) Close() error         { panic("TODO") }
+func (s *Store) Close() error          { panic("TODO") }
 
 // --- settings (key/value) ---
 
-func (s *Store) Setting(key string) (string, error)  { panic("TODO") } // "" if unset
-func (s *Store) SetSetting(key, value string) error  { panic("TODO") }
+func (s *Store) Setting(key string) (string, error) { panic("TODO") } // "" if unset
+func (s *Store) SetSetting(key, value string) error { panic("TODO") }
 
 // --- channels ---
 
-func (s *Store) SaveChannel(c model.Channel) error    { panic("TODO") } // upsert by Name
-func (s *Store) DeleteChannel(name string) error      { panic("TODO") }
-func (s *Store) Channels() ([]model.Channel, error)   { panic("TODO") } // ordered by JoinedAt
+func (s *Store) SaveChannel(c model.Channel) error  { panic("TODO") } // upsert by Name
+func (s *Store) DeleteChannel(name string) error    { panic("TODO") }
+func (s *Store) Channels() ([]model.Channel, error) { panic("TODO") } // ordered by JoinedAt
 
 // --- messages ---
 

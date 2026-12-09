@@ -36,16 +36,16 @@ type Body struct {
 // Message is a decrypted, verified message as stored in the local cache and
 // shown in the UI.
 type Message struct {
-	ID      string    // log entry CID for channel messages; random id for DMs
-	Buffer  string    // "#chan" for channels, "@<peerID>" for DMs
-	Author  string    // peer ID (string form)
-	Nick    string    // nick claimed by the author at send time
-	Kind    string    // one of the Kind* constants
-	Text    string
-	File    *FileRef
-	TS      time.Time // author's wall clock
-	Clock   uint64    // lamport clock of the log entry (0 for DMs)
-	Mine    bool      // sent by the local node
+	ID     string // log entry CID for channel messages; random id for DMs
+	Buffer string // "#chan" for channels, "@<peerID>" for DMs
+	Author string // peer ID (string form)
+	Nick   string // nick claimed by the author at send time
+	Kind   string // one of the Kind* constants
+	Text   string
+	File   *FileRef
+	TS     time.Time // author's wall clock
+	Clock  uint64    // lamport clock of the log entry (0 for DMs)
+	Mine   bool      // sent by the local node
 }
 
 // Channel is a joined channel as persisted locally.

@@ -62,9 +62,9 @@ func New(ctx context.Context, cfg Config) (*Node, error) {
 	panic("TODO")
 }
 
-func (n *Node) ID() peer.ID              { panic("TODO") }
-func (n *Node) PrivKey() crypto.PrivKey  { panic("TODO") }
-func (n *Node) Addrs() []string          { panic("TODO") } // full multiaddrs incl. /p2p/<id>
+func (n *Node) ID() peer.ID               { panic("TODO") }
+func (n *Node) PrivKey() crypto.PrivKey   { panic("TODO") }
+func (n *Node) Addrs() []string           { panic("TODO") } // full multiaddrs incl. /p2p/<id>
 func (n *Node) ConnectedPeers() []peer.ID { panic("TODO") }
 
 // Blocks exposes raw-block storage backed by the ipfs-lite blockservice
