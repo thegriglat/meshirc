@@ -10,7 +10,6 @@ import (
 	_ "github.com/charmbracelet/bubbles/viewport"
 	_ "github.com/charmbracelet/bubbletea"
 	_ "github.com/charmbracelet/lipgloss"
-	_ "github.com/hsanjuan/ipfs-lite"
 	_ "github.com/ipfs/go-ds-leveldb"
 	_ "github.com/libp2p/go-libp2p"
 	_ "github.com/libp2p/go-libp2p-kad-dht/dual"

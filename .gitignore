@@ -1,3 +1,4 @@
 /meshirc
 /dist/
 *.test
+.claude/
