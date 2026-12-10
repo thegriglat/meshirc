@@ -43,6 +43,9 @@ const (
 	CmdRekey   // Channel ("" = current buffer), Nicks: members to exclude
 	CmdBuffer  // Num (1-based buffer number) or Target (buffer name)
 	CmdMembers // toggle the member list panel (members.go)
+	CmdTopic   // Text: new topic ("" = show the current one); Clear: remove the topic
+	CmdClose   // Target: buffer to close ("" = current one)
+	CmdQuery   // Target: nick, nick·abcd or peer ID whose DM buffer to open
 )
 
 // Command is the result of parsing one input line. Only the fields relevant
@@ -62,6 +65,7 @@ type Command struct {
 	N       int
 	Nicks   []string
 	All     bool
+	Clear   bool
 }
 
 // LinkScheme is the prefix of invite links accepted by /join.
@@ -154,6 +158,9 @@ func ParseCommand(line string) (Command, error) {
 			return Command{}, usage("/nick name")
 		}
 		return Command{Kind: CmdNick, Nick: args[0]}, nil
+
+	case "topic", "close", "query":
+		return parseTopicCmds(name, rest)
 
 	case "msg":
 		target, text := nextToken(rest)

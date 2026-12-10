@@ -113,8 +113,8 @@ func TestCmdPopupOpenFilter(t *testing.T) {
 	}
 	m.input.SetValue("")
 	typeKeys(m, "/q")
-	if got := cmdNames(m.layout().cmd.cands); strings.Join(got, ",") != "quit,msg" {
-		t.Fatalf("/q -> %v (exact alias first, then alias prefix)", got)
+	if got := cmdNames(m.layout().cmd.cands); strings.Join(got, ",") != "quit,query" {
+		t.Fatalf("/q -> %v (exact alias first, then name prefix)", got)
 	}
 	// not a command word: no popup
 	for _, s := range []string{"/2", "//", "/home/", "hi /", "/join "} {

@@ -74,6 +74,9 @@ type channel struct {
 	epochs   map[uint64][]epochKey // epoch → keys sorted by secret; 0 = channel secret
 	maxEpoch uint64
 	lockout  uint64 // newest epoch announced without a key for us (0 = none)
+
+	subjMu sync.Mutex     // serialises topic updates (topic.go)
+	subj   *model.Message // current topic, nil = never set
 }
 
 // normalizeChannel adds a missing '#' and validates the name.
@@ -150,6 +153,7 @@ func (c *Client) join(ctx context.Context, name, secret string, joinedAt time.Ti
 		cancel()
 		return fmt.Errorf("load keys of %s: %w", name, err)
 	}
+	ch.loadTopic()
 
 	// Insert under c.mu, joining the topic there too so that two concurrent
 	// joins of the same channel cannot both subscribe.
@@ -534,6 +538,11 @@ func (ch *channel) handleEntry(e *mlog.Entry) []*mlog.Entry {
 		b.Rekey = nil
 	case model.KindRekey:
 		return ch.handleRekey(e, b)
+	case model.KindTopic:
+		if !validTopic(b.Text) {
+			return nil
+		}
+		b.File, b.Rekey = nil, nil
 	default:
 		return nil
 	}
@@ -541,6 +550,9 @@ func (ch *channel) handleEntry(e *mlog.Entry) []*mlog.Entry {
 		ch.c.logf("chat: %s: epoch members: %v", ch.name, err)
 	}
 	ch.store(e, b)
+	if b.Kind == model.KindTopic {
+		ch.noteTopic(ch.message(e, b))
+	}
 	return nil
 }
 

@@ -146,8 +146,10 @@ func (m *Model) headerBar(l layout) string {
 		left = append(left, seg{fit(" meshirc", l.sideW), styleAccent}, seg{colSep, styleSep.Foreground(colFaint)})
 	}
 	left = append(left, seg{" " + b.title, lipgloss.NewStyle().Bold(true).Foreground(colText)})
+	info := m.headerInfo(b)
+	left = append(left, topicSeg(b, l.w-lipgloss.Width(segsText(left))-lipgloss.Width(segsText(info))-2)...)
 	left = append(left, seg{"  ", styleDim})
-	left = append(left, m.headerInfo(b)...)
+	left = append(left, info...)
 	return renderBar(l.w, styleBar, left, nil)
 }
 

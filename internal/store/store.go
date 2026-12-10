@@ -122,6 +122,8 @@ CREATE TABLE undecrypted (
 ) WITHOUT ROWID;
 CREATE INDEX undecrypted_epoch ON undecrypted(log_id, epoch);
 `,
+	// 5: channel topics (model.KindTopic), see topic.go.
+	migrationTopics,
 }
 
 // Store is safe for concurrent use.

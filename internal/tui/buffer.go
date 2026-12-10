@@ -57,6 +57,8 @@ type buffer struct {
 
 	public bool // channel without a secret (sidebar shows "pub")
 
+	topic *model.Message // channel topic (Text "" = removed), nil = none (topic.go)
+
 	files      []*fileEntry          // files[i].num == i+1
 	fileByCID  map[string]*fileEntry //
 	fileMsgs   map[string]*fileEntry // message ID -> its file (to mark it deleted)

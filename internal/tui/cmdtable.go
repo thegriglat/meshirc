@@ -40,7 +40,10 @@ var commands = []cmdSpec{
 	{name: "create", arg: argChan, forms: []cmdForm{{"#chan", "create a private channel, prints its invite link"}}},
 	{name: "part", aliases: []string{"leave"}, bare: true, arg: argChan, forms: []cmdForm{{"[#chan]", "leave a channel"}}},
 	{name: "nick", forms: []cmdForm{{"name", "change your nick"}}},
-	{name: "msg", aliases: []string{"query"}, forms: []cmdForm{{"nick text", "direct message (opens a @ buffer)"}}},
+	{name: "msg", forms: []cmdForm{{"nick text", "direct message (opens a @ buffer)"}}},
+	{name: "query", forms: []cmdForm{{"nick", "open a direct message buffer without sending"}}},
+	{name: "close", bare: true, forms: []cmdForm{{"[buffer]", "close a DM buffer (channels: /part)"}}},
+	{name: "topic", bare: true, forms: []cmdForm{{"[text | -]", "show or set the channel topic; - removes it"}}},
 	{name: "me", forms: []cmdForm{{"text", "action"}}},
 	{name: "invite", forms: []cmdForm{
 		{"nick [#chan]", "send an invite link by DM"},
