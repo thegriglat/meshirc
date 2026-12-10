@@ -1,6 +1,10 @@
 package tui
 
-import "github.com/charmbracelet/lipgloss"
+import (
+	"strings"
+
+	"github.com/charmbracelet/lipgloss"
+)
 
 const (
 	sidebarMaxW    = 22
@@ -69,6 +73,7 @@ func (m *Model) layout() layout {
 	l.memW = m.membersWidth(l.mainH)
 	l.memX = l.w - l.memW
 	l.tlW = max(l.w-l.tlX-l.memW, 1)
+	m.fitInput(l)
 	l.sideOff = max(min(m.sideOff, l.nBuf-l.sideH), 0)
 	l.pop = m.pickerGeometry(l)
 	l.path = m.pathGeometry(l)
@@ -180,4 +185,15 @@ func (m *Model) revealCur() {
 	} else {
 		m.sideOff = l.sideOff
 	}
+}
+
+// fitInput sizes the input line for l. When the timeline aligns its nick
+// column, the prompt is padded so typed text starts in the message body
+// column, the ">" standing where the timeline has its "│".
+func (m *Model) fitInput(l layout) {
+	m.input.Prompt = "> "
+	if l.tlW >= alignMinW {
+		m.input.Prompt = strings.Repeat(" ", bodyCol-2) + "> "
+	}
+	m.input.Width = max(l.bottomW()-lipgloss.Width(m.input.Prompt)-1, 1)
 }

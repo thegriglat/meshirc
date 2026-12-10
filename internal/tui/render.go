@@ -21,6 +21,9 @@ const (
 	markXfer    = "<>"
 	markAction  = "*"
 	dividerText = " new messages "
+	// bodyCol is the body column of an aligned row: "15:04 " + nick
+	// column + " │ ".
+	bodyCol = len(tsLayout) + 1 + nickCol + 3
 )
 
 // nickCell renders an author for the nick column: the nick in its colour

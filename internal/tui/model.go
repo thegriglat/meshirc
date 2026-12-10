@@ -9,7 +9,6 @@ import (
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 
 	"github.com/thegriglat/meshirc/internal/chat"
 	"github.com/thegriglat/meshirc/internal/model"
@@ -381,7 +380,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = max(msg.Width, 0), max(msg.Height, 0)
-		m.input.Width = max(m.layout().bottomW()-lipgloss.Width(m.input.Prompt)-1, 1)
+		m.fitInput(m.layout())
 		m.clampScroll(m.current())
 		m.revealCur()
 		return m, nil

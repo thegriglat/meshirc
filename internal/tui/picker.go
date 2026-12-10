@@ -238,7 +238,7 @@ func (m *Model) pickerGeometry(l layout) pickerBox {
 	h := rows + 2
 	v := []rune(m.input.Value())
 	x := lipgloss.Width(m.input.Prompt) + lipgloss.Width(string(v[:m.emo.start]))
-	x = max(min(x, l.w-w), l.tlX)
+	x = max(min(l.tlX+x, l.w-w), l.tlX)
 	return pickerBox{popBox: popBox{
 		ok: true, x: x, y: l.mainY + l.mainH - h, w: w, h: h, rows: rows,
 		off: max(min(m.emo.off, len(cands)-rows), 0),

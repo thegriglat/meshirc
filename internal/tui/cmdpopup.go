@@ -157,7 +157,7 @@ func (m *Model) cmdGeometry(l layout) cmdBox {
 	}
 	rows := min(len(cands), pickerMaxRows, l.mainH-2)
 	h := rows + 2
-	x := max(min(lipgloss.Width(m.input.Prompt), l.w-w), l.tlX)
+	x := max(min(l.tlX+lipgloss.Width(m.input.Prompt), l.w-w), l.tlX)
 	sel := m.cmdSel(len(cands))
 	off := max(min(follow(m.cmdp.off, sel, rows), len(cands)-rows), 0)
 	return cmdBox{
