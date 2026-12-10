@@ -173,8 +173,8 @@ func TestClickSidebarScrolled(t *testing.T) {
 	for i := 0; i < 100; i++ {
 		send(m, wheel(1, l.mainY, false))
 	}
-	if got := m.layout().sideOff; got != len(m.buffers)-l.mainH {
-		t.Fatalf("wheel down to %d, want %d", got, len(m.buffers)-l.mainH)
+	if got := m.layout().sideOff; got != len(m.buffers)-l.sideH {
+		t.Fatalf("wheel down to %d, want %d", got, len(m.buffers)-l.sideH)
 	}
 	check()
 	for i := 0; i < 100; i++ {
@@ -186,7 +186,7 @@ func TestClickSidebarScrolled(t *testing.T) {
 	check()
 	// keyboard focus brings the current buffer back into view
 	m.focus(len(m.buffers) - 1)
-	if l := m.layout(); m.cur < l.sideOff || m.cur >= l.sideOff+l.mainH {
+	if l := m.layout(); m.cur < l.sideOff || m.cur >= l.sideOff+l.sideH {
 		t.Fatalf("current %d not visible from %d", m.cur, l.sideOff)
 	}
 }
@@ -207,7 +207,7 @@ func TestWheelTimeline(t *testing.T) {
 		t.Fatalf("scroll %d after notches down", b.scroll)
 	}
 	// wheel on the status bar or input also scrolls the timeline
-	send(m, wheel(0, l.inputY, true))
+	send(m, wheel(l.tlX, l.inputY, true))
 	if b.scroll != wheelLines {
 		t.Fatalf("scroll %d from input row", b.scroll)
 	}
@@ -377,7 +377,7 @@ func TestDemoSnapshot(t *testing.T) {
 	if len(rows) != 30 || !strings.Contains(rows[0], "meshirc") || !strings.Contains(rows[0], "#demo") {
 		t.Fatalf("frame:\n%s", strings.Join(rows, "\n"))
 	}
-	if !strings.Contains(rows[29], "message #demo") {
-		t.Fatalf("placeholder: %q", rows[29])
+	if !strings.Contains(rows[28], "message #demo") {
+		t.Fatalf("placeholder: %q", rows[28])
 	}
 }

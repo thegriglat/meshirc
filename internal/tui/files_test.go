@@ -203,7 +203,7 @@ func TestDropConfirm(t *testing.T) {
 		t.Fatalf("no question; calls:\n%s", calls())
 	}
 	rows := plainRows(m)
-	if last := rows[len(rows)-1]; !strings.Contains(last, "share a.txt (5 B) to #demo? Enter - yes, Esc - no") {
+	if last := rows[len(rows)-2]; !strings.Contains(last, "share a.txt (5 B) to #demo? Enter - yes, Esc - no") {
 		t.Fatalf("prompt row %q", last)
 	}
 	typeText(m, "x") // ignored while asking

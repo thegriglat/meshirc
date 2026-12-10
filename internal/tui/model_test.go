@@ -484,7 +484,7 @@ func TestCommandsAgainstFake(t *testing.T) {
 	}
 	enter(m, "/nick neo")
 	pump(m, fb)
-	if m.nick != "neo" || !strings.Contains(m.statusBar(), "neo·5e1f") {
+	if m.nick != "neo" || !strings.Contains(m.statusBar(m.width), "neo·5e1f") {
 		t.Fatalf("nick %q", m.nick)
 	}
 	enter(m, "/share /definitely/not/here")

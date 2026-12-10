@@ -92,6 +92,6 @@ func (m *Model) scrollSidebar(l layout, up bool) {
 	if up {
 		m.sideOff = max(l.sideOff-wheelSideRows, 0)
 	} else {
-		m.sideOff = max(min(l.sideOff+wheelSideRows, l.nBuf-l.mainH), 0)
+		m.sideOff = max(min(l.sideOff+wheelSideRows, l.nBuf-l.sideH), 0)
 	}
 }

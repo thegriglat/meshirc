@@ -22,22 +22,34 @@ func (m *Model) View() string {
 	if l.mainH > 0 {
 		rows = append(rows, m.mainRows(l)...)
 	}
-	if l.statusY >= 0 {
-		rows = append(rows, m.statusBar())
-	}
 	rows = m.drawBelow(l, rows)
 	rows = m.drawPicker(l, rows)
 	rows = m.drawCmdPopup(l, rows)
+	side := m.sidebarRows(l)
+	bottom := func(y int, s string) string { // sidebar │ s, below the timeline
+		if l.sideW == 0 {
+			return fit(s, l.w)
+		}
+		return side[y-l.mainY] + styleSep.Render(colSep) + " " + fit(s, l.bottomW())
+	}
+	bw := l.w
+	if l.sideW > 0 {
+		bw = l.bottomW()
+	}
 	if m.ask != nil {
-		rows = append(rows, fit(styleHighlight.Render(truncate(m.ask.prompt, l.w)), l.w))
+		rows = append(rows, bottom(l.inputY, styleHighlight.Render(truncate(m.ask.prompt, bw))))
 	} else {
 		m.input.Placeholder = m.placeholder()
-		rows = append(rows, fit(m.input.View(), l.w))
+		rows = append(rows, bottom(l.inputY, m.input.View()))
+	}
+	if l.statusY >= 0 {
+		rows = append(rows, bottom(l.statusY, m.statusBar(bw)))
 	}
 	return strings.Join(rows, "\n")
 }
 
-// mainRows renders sidebar │ timeline, exactly l.mainH rows.
+// mainRows renders sidebar │ timeline, exactly l.mainH rows (the sidebar
+// goes on below them, next to the input and status rows).
 func (m *Model) mainRows(l layout) []string {
 	win := m.timelineWindow(l)
 	side := m.sidebarRows(l)
@@ -58,11 +70,11 @@ func (m *Model) mainRows(l layout) []string {
 	return rows
 }
 
-// sidebarRows renders the buffer list, l.mainH rows of exactly l.sideW
+// sidebarRows renders the buffer list, l.sideH rows of exactly l.sideW
 // cells: "▌1 #chan      3 ", the current buffer on a highlighted
 // background, unread counts as a badge (orange with "!" on a mention or DM).
 func (m *Model) sidebarRows(l layout) []string {
-	rows := make([]string, l.mainH)
+	rows := make([]string, max(l.sideH, l.mainH))
 	if l.sideW <= 0 {
 		return rows
 	}
@@ -157,9 +169,9 @@ func (m *Model) headerBar(l layout) string {
 	return renderBar(l.w, styleBar, left, nil)
 }
 
-// statusBar is the row above the input: own nick, peers, activity of
-// hidden buffers and the scroll state.
-func (m *Model) statusBar() string {
+// statusBar is the row under the input, w cells wide: own nick, peers,
+// activity of hidden buffers and the scroll state.
+func (m *Model) statusBar(w int) string {
 	b := m.current()
 	l := m.layout()
 	left := []seg{
@@ -182,7 +194,7 @@ func (m *Model) statusBar() string {
 	if m.nav.flash != "" {
 		right = append(right, seg{m.nav.flash + " ", styleDim})
 	}
-	return renderBar(m.width, styleBar, left, right)
+	return renderBar(w, styleBar, left, right)
 }
 
 // activityList names buffers with unread messages that are not visible in
@@ -193,7 +205,7 @@ func (m *Model) activityList(l layout) string {
 		if i == m.cur || b.unread == 0 {
 			continue
 		}
-		if l.sideW > 0 && i >= l.sideOff && i < l.sideOff+l.mainH {
+		if l.sideW > 0 && i >= l.sideOff && i < l.sideOff+l.sideH {
 			continue
 		}
 		s := fmt.Sprint(i + 1)

@@ -57,7 +57,7 @@ func TestHeaderDMPresenceAndNetwork(t *testing.T) {
 	if h := header(m); !strings.Contains(h, "dht connected (42 connections)") {
 		t.Fatalf("status header %q", h)
 	}
-	if s := stripANSI(m.statusBar()); !strings.Contains(s, "2 peers  dht 42") {
+	if s := stripANSI(m.statusBar(m.width)); !strings.Contains(s, "2 peers  dht 42") {
 		t.Fatalf("status bar %q", s)
 	}
 }

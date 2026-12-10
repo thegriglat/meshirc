@@ -17,8 +17,11 @@ const (
 //	row headerY          header bar (channel title, members)  [h >= 5]
 //	rows mainY..+mainH   sidebar (x < sideW) │ timeline (x >= tlX = sideW+2)
 //	                     │ members (x >= memX, channels only, members.go)
-//	row statusY          status bar                           [h >= 2]
-//	row inputY           input line
+//	row inputY           sidebar │ input line (x >= tlX)
+//	row statusY          sidebar │ status bar (x >= tlX)       [h >= 2]
+//
+// The sidebar runs down to the last row (sideH rows), so the input sits
+// right under the timeline it writes to.
 type layout struct {
 	w, h int
 
@@ -28,6 +31,7 @@ type layout struct {
 	inputY       int // -1: nothing at all (h <= 0)
 
 	sideW   int // 0: no sidebar; else it spans x in [0, sideW), separator at x = sideW
+	sideH   int // sidebar rows: from mainY to the bottom
 	tlX     int // first timeline column
 	tlW     int // timeline width (>= 1)
 	sideOff int // index of the buffer drawn on the first sidebar row
@@ -47,7 +51,7 @@ func (m *Model) layout() layout {
 	}
 	l.inputY = l.h - 1
 	if l.h >= 2 {
-		l.statusY = l.h - 2
+		l.inputY, l.statusY = l.h-2, l.h-1
 	}
 	if l.h >= headerMinTerm {
 		l.headerY = 0
@@ -59,11 +63,12 @@ func (m *Model) layout() layout {
 	}
 	if l.sideW > 0 {
 		l.tlX = l.sideW + 2 // separator and one blank column
+		l.sideH = l.h - l.mainY
 	}
 	l.memW = m.membersWidth(l.mainH)
 	l.memX = l.w - l.memW
 	l.tlW = max(l.w-l.tlX-l.memW, 1)
-	l.sideOff = max(min(m.sideOff, l.nBuf-l.mainH), 0)
+	l.sideOff = max(min(m.sideOff, l.nBuf-l.sideH), 0)
 	l.pop = m.pickerGeometry(l)
 	l.cmd = m.cmdGeometry(l)
 	l.below = m.belowGeometry(l)
@@ -111,7 +116,12 @@ func (l layout) bufferAt(x, y int) int {
 
 func (l layout) inMain(y int) bool { return l.mainH > 0 && y >= l.mainY && y < l.mainY+l.mainH }
 
-func (l layout) inSidebar(x, y int) bool { return l.sideW > 0 && x >= 0 && x < l.sideW && l.inMain(y) }
+func (l layout) inSidebar(x, y int) bool {
+	return l.sideW > 0 && x >= 0 && x < l.sideW && y >= l.mainY && y < l.mainY+l.sideH
+}
+
+// bottomW is the width of the input and status rows (right of the sidebar).
+func (l layout) bottomW() int { return max(l.w-l.tlX, 1) }
 
 func (l layout) inTimeline(x, y int) bool { return x >= l.tlX && x < l.tlX+l.tlW && l.inMain(y) }
 
@@ -158,13 +168,13 @@ func (w window) itemAt(l layout, y int) *item {
 // revealCur scrolls the sidebar so the current buffer is visible.
 func (m *Model) revealCur() {
 	l := m.layout()
-	if l.mainH <= 0 {
+	if l.sideH <= 0 {
 		return
 	}
 	if m.cur < l.sideOff {
 		m.sideOff = m.cur
-	} else if m.cur >= l.sideOff+l.mainH {
-		m.sideOff = m.cur - l.mainH + 1
+	} else if m.cur >= l.sideOff+l.sideH {
+		m.sideOff = m.cur - l.sideH + 1
 	} else {
 		m.sideOff = l.sideOff
 	}

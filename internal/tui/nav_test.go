@@ -19,11 +19,11 @@ func TestNextActive(t *testing.T) {
 	}
 	// nothing new
 	send(m, key(tea.KeyCtrlX))
-	if m.cur != 0 || !strings.Contains(stripANSI(m.statusBar()), "no unread buffers") {
-		t.Fatalf("idle: cur %d status %q", m.cur, stripANSI(m.statusBar()))
+	if m.cur != 0 || !strings.Contains(stripANSI(m.statusBar(m.width)), "no unread buffers") {
+		t.Fatalf("idle: cur %d status %q", m.cur, stripANSI(m.statusBar(m.width)))
 	}
 	typeKeys(m, "x") // the hint goes with the next key
-	if strings.Contains(stripANSI(m.statusBar()), "no unread") {
+	if strings.Contains(stripANSI(m.statusBar(m.width)), "no unread") {
 		t.Fatal("flash stays")
 	}
 	m.input.SetValue("")

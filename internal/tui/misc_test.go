@@ -54,16 +54,16 @@ func TestAwayCommand(t *testing.T) {
 	if m.misc.away != "lunch" || fb.Away() != "lunch" {
 		t.Fatalf("away: model %q, backend %q", m.misc.away, fb.Away())
 	}
-	if !strings.Contains(stripANSI(m.statusBar()), "away") {
-		t.Fatalf("status bar: %q", stripANSI(m.statusBar()))
+	if !strings.Contains(stripANSI(m.statusBar(m.width)), "away") {
+		t.Fatalf("status bar: %q", stripANSI(m.statusBar(m.width)))
 	}
 	if !strings.Contains(bufText(m, m.current()), "you are marked as away: lunch") {
 		t.Fatal(bufText(m, m.current()))
 	}
 	enter(m, "/away")
 	pump(m, fb)
-	if m.misc.away != "" || strings.Contains(stripANSI(m.statusBar()), "away") {
-		t.Fatalf("still away: %q / %q", m.misc.away, stripANSI(m.statusBar()))
+	if m.misc.away != "" || strings.Contains(stripANSI(m.statusBar(m.width)), "away") {
+		t.Fatalf("still away: %q / %q", m.misc.away, stripANSI(m.statusBar(m.width)))
 	}
 	if !strings.Contains(bufText(m, m.current()), "no longer marked as away") {
 		t.Fatal(bufText(m, m.current()))
