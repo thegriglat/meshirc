@@ -216,7 +216,7 @@ Payload по `/meshirc/dm/1.0.0` = JSON `model.Body` (kind text/action/invite/bl
 /invite nick [#chan] | /invite age1…|meshirc://id/… [#chan]   /accept [#chan]   /id
 /nick name   /msg nick text   /query nick   /close [буфер]   /me text   /delete [n]
 /topic [текст | -]   /rekey [#chan] [ник…]   /who [#chan]   /peers   /members
-/share путь...   /get [N|cid] [dir]   /open [N]   /files [all] [часть имени]
+/share путь...   /get [N|cid] [dir]   /open [N|path]   /files [all] [часть имени]
 /whois ник   /ignore [ник]   /unignore ник   /notify [#chan|буфер] [all|mentions|none]
 /away [текст]   /back   /ping [ник]   /retry [#chan]   /set [ключ [значение]]
 /art [имя [аргументы…]] | /art --init
