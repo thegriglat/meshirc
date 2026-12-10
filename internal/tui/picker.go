@@ -27,17 +27,92 @@ type picker struct {
 	off   int // first visible match
 }
 
-// pickerBox is the popup geometry (part of layout): outer rectangle with
-// border, rows visible items from match off.
-type pickerBox struct {
+// popBox is the geometry of a bordered list popup (part of layout): outer
+// rectangle, rows visible items from item off. Shared by the emoticon
+// picker and the command popup (cmdpopup.go).
+type popBox struct {
 	ok         bool
 	x, y, w, h int
 	rows, off  int
-	cands      []emoticon
 }
 
-func (p pickerBox) contains(x, y int) bool {
+func (p popBox) contains(x, y int) bool {
 	return p.ok && x >= p.x && x < p.x+p.w && y >= p.y && y < p.y+p.h
+}
+
+// itemAt returns the list index drawn at (x, y), or -1.
+func (p popBox) itemAt(x, y int) int {
+	if r := y - p.y - 1; p.contains(x, y) && r >= 0 && r < p.rows {
+		return p.off + r
+	}
+	return -1
+}
+
+// wheel scrolls a list of n items one row and keeps sel visible; it
+// returns the new off and sel.
+func (p popBox) wheel(n, sel int, up bool) (off, nsel int) {
+	d := 1
+	if up {
+		d = -1
+	}
+	off = max(min(p.off+d, n-p.rows), 0)
+	return off, max(min(sel, off+p.rows-1), off)
+}
+
+// follow returns the first visible item so that sel is in view.
+func follow(off, sel, rows int) int {
+	if rows <= 0 {
+		return off
+	}
+	if sel < off {
+		return sel
+	}
+	if sel >= off+rows {
+		return sel - rows + 1
+	}
+	return off
+}
+
+// popupFrame renders a bordered list of n items, p.h rows of exactly p.w
+// cells; item renders entry i into cw cells. The bottom border shows
+// "sel/n" when not all items fit.
+func popupFrame(p popBox, n, sel int, item func(i, cw int) string) []string {
+	cw := p.w - 2
+	bs := styleDim
+	out := make([]string, 0, p.h)
+	out = append(out, bs.Render("┌"+strings.Repeat("─", cw)+"┐"))
+	for i := 0; i < p.rows; i++ {
+		out = append(out, bs.Render("│")+item(p.off+i, cw)+bs.Render("│"))
+	}
+	bottom := strings.Repeat("─", cw)
+	if n > p.rows {
+		if c := fmt.Sprintf(" %d/%d ", sel+1, n); len(c) < cw {
+			bottom = strings.Repeat("─", cw-len(c)-1) + c + "─"
+		}
+	}
+	return append(out, bs.Render("└"+bottom+"┘"))
+}
+
+// overlay draws box (rows of exactly w cells) over the screen rows with
+// its top left corner at (x, y); rows[y] is screen row y, sw the screen
+// width.
+func overlay(rows []string, x, y, w, sw int, box []string) []string {
+	for i, pr := range box {
+		yy := y + i
+		if yy < 0 || yy >= len(rows) {
+			continue
+		}
+		left := fit(ansi.Truncate(rows[yy], x, ""), x)
+		right := ansi.TruncateLeft(rows[yy], x+w, "")
+		rows[yy] = fit(left+"\x1b[0m"+pr+"\x1b[0m"+right, sw)
+	}
+	return rows
+}
+
+// pickerBox is the emoticon popup geometry.
+type pickerBox struct {
+	popBox
+	cands []emoticon
 }
 
 func (m *Model) closePicker() { m.emo = picker{} }
@@ -93,15 +168,7 @@ func (m *Model) pickerKey(k tea.KeyMsg) bool {
 
 func (m *Model) pickerMove(n, d int) {
 	m.emo.sel = (m.emo.sel + d + n) % n
-	rows := m.layout().pop.rows
-	if rows <= 0 {
-		return
-	}
-	if m.emo.sel < m.emo.off {
-		m.emo.off = m.emo.sel
-	} else if m.emo.sel >= m.emo.off+rows {
-		m.emo.off = m.emo.sel - rows + 1
-	}
+	m.emo.off = follow(m.emo.off, m.emo.sel, m.layout().pop.rows)
 }
 
 // pickerInsert replaces ":query" with the emoticon and a space.
@@ -172,36 +239,22 @@ func (m *Model) pickerGeometry(l layout) pickerBox {
 	v := []rune(m.input.Value())
 	x := lipgloss.Width(m.input.Prompt) + lipgloss.Width(string(v[:m.emo.start]))
 	x = max(min(x, l.w-w), l.tlX)
-	return pickerBox{
+	return pickerBox{popBox: popBox{
 		ok: true, x: x, y: l.mainY + l.mainH - h, w: w, h: h, rows: rows,
-		off:   max(min(m.emo.off, len(cands)-rows), 0),
-		cands: cands,
-	}
+		off: max(min(m.emo.off, len(cands)-rows), 0),
+	}, cands: cands}
 }
 
 // pickerRows renders the popup, p.h rows of exactly p.w cells.
 func (m *Model) pickerRows(p pickerBox) []string {
-	cw := p.w - 2
-	bs := styleDim
-	out := make([]string, 0, p.h)
-	out = append(out, bs.Render("┌"+strings.Repeat("─", cw)+"┐"))
-	for i := 0; i < p.rows; i++ {
-		idx := p.off + i
+	return popupFrame(p.popBox, len(p.cands), m.emo.sel, func(idx, cw int) string {
 		e := p.cands[idx]
 		base := lipgloss.NewStyle()
 		if idx == m.emo.sel {
 			base = styleSel
 		}
-		row := renderBar(cw, base, []seg{{" " + e.text, styleText.Bold(idx == m.emo.sel)}}, []seg{{"  " + e.name + " ", styleDim}})
-		out = append(out, bs.Render("│")+row+bs.Render("│"))
-	}
-	bottom := strings.Repeat("─", cw)
-	if n := len(p.cands); n > p.rows {
-		if c := fmt.Sprintf(" %d/%d ", m.emo.sel+1, n); len(c) < cw {
-			bottom = strings.Repeat("─", cw-len(c)-1) + c + "─"
-		}
-	}
-	return append(out, bs.Render("└"+bottom+"┘"))
+		return renderBar(cw, base, []seg{{" " + e.text, styleText.Bold(idx == m.emo.sel)}}, []seg{{"  " + e.name + " ", styleDim}})
+	})
 }
 
 // drawPicker overlays the popup on the screen rows (rows[y] is screen row y).
@@ -210,16 +263,7 @@ func (m *Model) drawPicker(l layout, rows []string) []string {
 	if !p.ok {
 		return rows
 	}
-	for i, pr := range m.pickerRows(p) {
-		y := p.y + i
-		if y < 0 || y >= len(rows) {
-			continue
-		}
-		left := fit(ansi.Truncate(rows[y], p.x, ""), p.x)
-		right := ansi.TruncateLeft(rows[y], p.x+p.w, "")
-		rows[y] = fit(left+"\x1b[0m"+pr+"\x1b[0m"+right, l.w)
-	}
-	return rows
+	return overlay(rows, p.x, p.y, p.w, l.w, m.pickerRows(p))
 }
 
 // pickerMouse handles mouse events over the popup: a click on an item
@@ -234,15 +278,10 @@ func (m *Model) pickerMouse(l layout, ev tea.MouseMsg) bool {
 	}
 	switch ev.Button {
 	case tea.MouseButtonWheelUp, tea.MouseButtonWheelDown:
-		d := 1
-		if ev.Button == tea.MouseButtonWheelUp {
-			d = -1
-		}
-		m.emo.off = max(min(p.off+d, len(p.cands)-p.rows), 0)
-		m.emo.sel = max(min(m.emo.sel, m.emo.off+p.rows-1), m.emo.off)
+		m.emo.off, m.emo.sel = p.wheel(len(p.cands), m.emo.sel, ev.Button == tea.MouseButtonWheelUp)
 	case tea.MouseButtonLeft:
-		if r := ev.Y - p.y - 1; r >= 0 && r < p.rows {
-			m.pickerInsert(p.cands[p.off+r])
+		if i := p.itemAt(ev.X, ev.Y); i >= 0 {
+			m.pickerInsert(p.cands[i])
 		}
 	}
 	return true

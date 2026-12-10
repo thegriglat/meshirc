@@ -117,7 +117,7 @@ func TestDaySeparatorScroll(t *testing.T) {
 	pump(m, fb)
 	after := plainRows(m)
 	l := m.layout()
-	for y := l.mainY; y < l.mainY+l.mainH; y++ {
+	for y := l.mainY; y < l.mainY+l.mainH-1; y++ { // the last row carries the "new below" badge
 		if before[y] != after[y] {
 			t.Fatalf("row %d moved:\n%q\n%q", y, before[y], after[y])
 		}
