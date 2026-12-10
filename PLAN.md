@@ -105,6 +105,25 @@ internal/tui     bubbletea UI поверх chat.Backend
   `EvMessage`. `Backend.Topic(channel)` — текущая тема из памяти, `Backend.SetTopic`.
 - Модерации нет: тему меняет любой участник, но в ленте видно кто.
 
+### Ответы (`/reply`)
+
+- Ответ — обычное тело `text` с полем `Body.Reply` = CID записи журнала, на которую отвечают
+  (только каналы: id личек у сторон разные). Поле `omitempty`: старые клиенты его не знают и
+  показывают обычное сообщение, тела без ответа на проводе не изменились.
+- При приёме `reply` проверяется (`cid.Decode`, ≤ 128 байт, только `text`/`action`/`block`);
+  негодное поле отбрасывается, сообщение остаётся.
+- Кэш: колонка `messages.reply` (миграция 7). `Message.Quote` (ник, автор, вид, текст
+  отвеченного) заполняется из кэша при приёме и при загрузке истории (`store.Quote`,
+  `fillQuotes`); нет в кэше — `Quote == nil`.
+- TUI: над ответом одна приглушённая строка в колонке тела: `↳ nick: начало текста…`. Если
+  отвеченное есть в буфере — берётся оттуда (догоняет позднее пришедшее и удаление), иначе из
+  `Quote`; удалено — `message deleted`, неизвестно — `earlier message`. Строка без владельца:
+  клики по ней ничего не делают. Тредов, счётчиков ответов и переходов нет намеренно.
+- `/reply nick текст` — последнее сообщение ника в буфере (`nick` или `nick·abcd`, без учёта
+  регистра); `nick~N` — N-е с конца (суффикс разбирается, только если весь токен не ник).
+- Headless: перед `MSG`/`ACTION`/`BLOCK` ответа строка `QUOTE <buffer> <nick·abcd>: <text>`
+  (`?: ` — не в кэше).
+
 ### Надгробия (`/delete`)
 
 - Надгробие — запись без тела с `drop:[X]`. Действует, только если автор X совпадает с автором
@@ -215,6 +234,7 @@ Payload по `/meshirc/dm/1.0.0` = JSON `model.Body` (kind text/action/invite/bl
 /join #chan [secret] | /join meshirc://...   /create #chan   /part [#chan]   /link [#chan]
 /invite nick [#chan] | /invite age1…|meshirc://id/… [#chan]   /accept [#chan]   /id
 /nick name   /msg nick text   /query nick   /close [буфер]   /me text   /delete [n]
+/reply ник[~N] текст (/re)
 /topic [текст | -]   /rekey [#chan] [ник…]   /who [#chan]   /peers   /members
 /share путь...   /get [N|cid] [dir]   /open [N|path]   /files [all] [часть имени]
 /whois ник   /ignore [ник]   /unignore ник   /notify [#chan|буфер] [all|mentions|none]
@@ -322,7 +342,7 @@ mlog v2 с надгробиями (`/delete`) и эпохами ключей (`/
 каналов, файлы с номерами/`/files`/drag-and-drop, мышь и `/accept`, таблица команд с
 всплывающим списком, статус сети и список участников, `/topic`/`/query`/`/close`,
 `/away`/`/ping`/`/retry`/`/set`, `/whois` с отпечатком и предупреждением о подмене ника,
-`/ignore`, `/notify`. README — на английском, для тестировщиков. Открытые задачи — в TODO.md.
+`/ignore`, `/notify`, ответы `/reply`. README — на английском, для тестировщиков. Открытые задачи — в TODO.md.
 
 Известное ограничение (решено пока не трогать): за NAT без успешного hole punching
 соединение идёт только через публичный relay (Limited), и gossipsub по нему не работает.

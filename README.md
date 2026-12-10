@@ -76,6 +76,7 @@ and paths. `/help` prints the same list.
 | `/accept [#chan]` | accept the newest invite (or the one to `#chan`) |
 | `/rekey [#chan] [nick…]` | new channel key; the listed members are left out |
 | **Messages** | |
+| `/reply nick[~N] text`, `/re` | answer nick's last (or N-th last) message here; it is quoted above yours |
 | `/me text` | action |
 | `/msg nick text` | direct message (opens an `@` buffer) |
 | `/query nick` | open a DM buffer without sending |
@@ -207,6 +208,8 @@ to stderr. The full line format is the comment at the top of
 SELF 12D3KooW…
 JOINED #friends
 MSG #friends alice·a11c: hi there
+QUOTE #friends alice·a11c: hi there
+MSG #friends bob·9f2c: hello
 FILE #friends report.pdf 2154321 bafy… bob·9f2c
 BLOCK #friends bob·9f2c 2
 | ( o.o )
@@ -222,4 +225,6 @@ Run a bot with its own data directory (`--data ~/.mybot --nick bot`) and invite 
   carry chat.
 - DMs work only while both sides are online.
 - Messages cannot be edited; deletion is best-effort.
+- Replies exist in channels only, and there are no threads: a reply is a message with one quoted
+  line above it. Older versions show it as a plain message.
 - A newcomer to a rekeyed channel reads epoch 0 and the current epoch, not the ones in between.
