@@ -23,6 +23,7 @@ func (m *Model) View() string {
 	if l.statusY >= 0 {
 		rows = append(rows, m.statusBar())
 	}
+	rows = m.drawPicker(l, rows)
 	if m.ask != nil {
 		rows = append(rows, fit(styleHighlight.Render(truncate(m.ask.prompt, l.w)), l.w))
 	} else {

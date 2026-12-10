@@ -16,6 +16,9 @@ const (
 // anywhere else. Hit-testing uses the same layout as View.
 func (m *Model) handleMouse(ev tea.MouseMsg) tea.Cmd {
 	l := m.layout()
+	if m.pickerMouse(l, ev) {
+		return nil
+	}
 	switch ev.Button {
 	case tea.MouseButtonWheelUp, tea.MouseButtonWheelDown:
 		if ev.Action != tea.MouseActionPress {

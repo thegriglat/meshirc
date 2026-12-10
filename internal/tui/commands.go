@@ -85,8 +85,10 @@ var helpLines = []string{
 	"  /who [#chan]  /peers  /clear  /help  /quit",
 	"keys: Ctrl+N/Ctrl+P or Alt+1..9 switch buffers, PgUp/PgDn scroll,",
 	"      Tab completes nicks and /share paths, Up/Down input history, Ctrl+C quits",
-	"mouse: click a buffer to switch, an invite to accept it, a file to download",
-	"       or open it; wheel scrolls; hold Shift while dragging to select text",
+	"      : at a word start picks an emoticon (Tab/Enter inserts, Esc closes)",
+	"mouse: click a buffer to switch, an invite to accept it, a #channel to go",
+	"       there, a file to download or open it; wheel scrolls;",
+	"       hold Shift while dragging to select text",
 }
 
 // ParseCommand parses one input line into a Command. Lines not starting with
