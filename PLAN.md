@@ -189,14 +189,18 @@ Payload по `/meshirc/dm/1.0.0` = JSON `model.Body` (kind text/action/invite).
 
 ## Команды TUI
 
+Единственный источник имён, синтаксиса и описаний — таблица `internal/tui/cmdtable.go`
+(из неё строятся `/help`, всплывающий список по `/` и подсказки синтаксиса).
+
 ```
-/join #chan [secret] | /join meshirc://...   /create #chan     /part [#chan]
-/nick name   /msg nick text   /me text   /invite nick [#chan]  /link [#chan]
-/share путь...   /get [N|cid|префикс] [dir]   /open [N]   /files [all] [часть имени]
-/who   /peers   /id   /accept [#chan]   /help   /quit
-/delete [n]  /rekey [#chan] [ник…]
-/topic [текст | -]   /query nick   /close [буфер]
-/whois ник   /ignore [ник]   /unignore ник   /notify [#chan|N] [all|mentions|none]
+/join #chan [secret] | /join meshirc://...   /create #chan   /part [#chan]   /link [#chan]
+/invite nick [#chan] | /invite age1…|meshirc://id/… [#chan]   /accept [#chan]   /id
+/nick name   /msg nick text   /query nick   /close [буфер]   /me text   /delete [n]
+/topic [текст | -]   /rekey [#chan] [ник…]   /who [#chan]   /peers   /members
+/share путь...   /get [N|cid] [dir]   /open [N]   /files [all] [часть имени]
+/whois ник   /ignore [ник]   /unignore ник   /notify [#chan|буфер] [all|mentions|none]
+/away [текст]   /back   /ping [ник]   /retry [#chan]   /set [ключ [значение]]
+/buffer N|имя (/N)   /clear   /help   /quit
 ```
 
 `/topic` без аргумента показывает тему (кто и когда поставил), `/topic -` снимает её; работает
@@ -224,9 +228,11 @@ Payload по `/meshirc/dm/1.0.0` = JSON `model.Body` (kind text/action/invite).
 - `/notify` — уровень буфера в `notify_levels` (`all` не хранится); TUI: `buffer.notifyLevel()`;
   `none` не даёт ни счётчика, ни активности, `mentions` — счётчик только за упоминания и лички.
 
-Клавиши: Ctrl+N/Ctrl+P или Alt+1..9 — буферы, PgUp/PgDn — прокрутка
-(PgUp в начале подгружает старую историю через `History(before)`), Tab — дополнение ника
-и путей в `/share`.
+Клавиши: Ctrl+N/Ctrl+P или Alt+1..9 — буферы, Ctrl+X / Alt+A — следующий буфер с непрочитанным
+(упоминания и лички первыми), PgUp/PgDn — прокрутка (PgUp в начале подгружает старую историю
+через `History(before)`), End / Ctrl+End — вниз, Tab — дополнение команд, каналов, ников
+и путей в `/share`, `/` в начале строки — список команд, `:` — выбор смайлика, F2 — список
+участников.
 
 Файлы в буфере нумеруются по порядку появления в сессии (`[3] report.pdf  2.1 MiB`);
 номера не сдвигаются при догрузке старой истории (старые файлы получают следующие номера).
@@ -283,6 +289,13 @@ F пишет код против контрактов G (заглушки уже
 Фазы 0–2 сделаны, ручная проверка пройдена: три узла через `--connect` — канал, `/me`,
 файл (байт в байт), личка, адресное приглашение по визитке и по нику, чужой не открывает.
 TUI запускается. Через публичную DHT узлы находят друг друга за 20–40 с.
+
+Сделано после фазы 2: порядок по часам Лэмпорта, суточные точки встречи без анонсов в DHT,
+mlog v2 с надгробиями (`/delete`) и эпохами ключей (`/rekey`), только сгенерированные секреты
+каналов, файлы с номерами/`/files`/drag-and-drop, мышь и `/accept`, таблица команд с
+всплывающим списком, статус сети и список участников, `/topic`/`/query`/`/close`,
+`/away`/`/ping`/`/retry`/`/set`, `/whois` с отпечатком и предупреждением о подмене ника,
+`/ignore`, `/notify`. README — на английском, для тестировщиков. Открытые задачи — в TODO.md.
 
 Известное ограничение (решено пока не трогать): за NAT без успешного hole punching
 соединение идёт только через публичный relay (Limited), и gossipsub по нему не работает.
