@@ -82,6 +82,7 @@ type Model struct {
 	histIdx int
 	draft   string
 	comp    completion
+	emo     picker // emoticon popup (picker.go)
 
 	width, height int
 	sideOff       int               // first buffer shown in the sidebar (see layout)
@@ -501,6 +502,9 @@ func (m *Model) handleEvent(ev chat.Event) tea.Cmd {
 }
 
 func (m *Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
+	if m.emo.open && m.pickerKey(k) {
+		return m, nil
+	}
 	if k.Type != tea.KeyTab {
 		m.comp.active = false
 	}
@@ -537,6 +541,7 @@ func (m *Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	var cmd tea.Cmd
 	m.input, cmd = m.input.Update(k)
+	m.pickerSync(k)
 	return m, cmd
 }
 

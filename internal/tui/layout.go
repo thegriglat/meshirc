@@ -31,6 +31,8 @@ type layout struct {
 	tlW     int // timeline width (>= 1)
 	sideOff int // index of the buffer drawn on the first sidebar row
 	nBuf    int
+
+	pop pickerBox // emoticon popup over the timeline (picker.go)
 }
 
 func (m *Model) layout() layout {
@@ -55,6 +57,7 @@ func (m *Model) layout() layout {
 	}
 	l.tlW = max(l.w-l.tlX, 1)
 	l.sideOff = max(min(m.sideOff, l.nBuf-l.mainH), 0)
+	l.pop = m.pickerGeometry(l)
 	return l
 }
 

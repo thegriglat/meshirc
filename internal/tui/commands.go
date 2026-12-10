@@ -78,6 +78,7 @@ var helpLines = []string{
 	"  /who [#chan]  /peers  /clear  /help  /quit",
 	"keys: Ctrl+N/Ctrl+P or Alt+1..9 switch buffers, PgUp/PgDn scroll,",
 	"      Tab completes nicks, Up/Down input history, Ctrl+C quits",
+	"      : at a word start picks an emoticon (Tab/Enter inserts, Esc closes)",
 	"mouse: click a buffer to switch, click an invite to accept it, wheel scrolls;",
 	"       hold Shift while dragging to select and copy text",
 }

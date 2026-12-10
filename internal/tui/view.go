@@ -23,6 +23,7 @@ func (m *Model) View() string {
 	if l.statusY >= 0 {
 		rows = append(rows, m.statusBar())
 	}
+	rows = m.drawPicker(l, rows)
 	m.input.Placeholder = m.placeholder()
 	rows = append(rows, fit(m.input.View(), l.w))
 	return strings.Join(rows, "\n")
