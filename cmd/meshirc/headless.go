@@ -33,6 +33,7 @@ import (
 //	FILE <buffer> <name> <size> <cid> <nick·abcd>   (name quoted if needed)
 //	INVITE <buffer> <nick·abcd> <link>
 //	NOTICE <buffer> <text>
+//	WARNING <buffer> <text>             e.g. a nick now used by a different key
 //	ERROR <buffer> <text>               also for failed commands
 //	JOINED <buffer> / PARTED <buffer>
 //	DM <buffer> <nick>                  a DM buffer was opened
@@ -54,6 +55,7 @@ import (
 //	PONG <peerID> <ms> direct|relayed   /ping; "NOTICE * connecting to …" first if needed
 //	FOUND <channel|*> <n>               /retry: distinct peers found
 //	SET <key> <value>                   /set (one line per setting without a key)
+//	WHOIS / IGNORED / NOTIFY            see headless_peers.go
 //
 // Stdin EOF or /quit shuts down.
 func runHeadless(ctx context.Context, c *chat.Client, n *node.Node, in io.Reader, out io.Writer) error {
@@ -328,7 +330,7 @@ func (h *headless) exec(ctx context.Context, line string) error {
 		}
 		h.printf("CONNECTED %d %s", len(ps), strings.Join(ids, " "))
 	case tui.CmdHelp:
-		h.printf("OK commands: /join /create /part /nick /msg /query /me /topic /invite /link /share /get /files /delete /rekey /away /ping /retry /set /who /peers /id /buffer /history /quit")
+		h.printf("OK commands: /join /create /part /nick /msg /query /me /topic /invite /link /share /get /files /delete /rekey /whois /ignore /unignore /notify /away /ping /retry /set /who /peers /id /buffer /history /quit")
 	case tui.CmdDelete:
 		if err := needBuf(); err != nil {
 			return err
@@ -366,6 +368,9 @@ func (h *headless) exec(ctx context.Context, line string) error {
 	case tui.CmdAway, tui.CmdPing, tui.CmdRetry, tui.CmdSet:
 		return h.execMisc(cctx, cmd)
 	default:
+		if ok, err := h.execPeers(cmd); ok {
+			return err
+		}
 		return fmt.Errorf("command not supported in headless mode")
 	}
 	return nil
@@ -479,6 +484,8 @@ func formatEvent(ev chat.Event) string {
 		}
 	case chat.EvNotice:
 		return fmt.Sprintf("NOTICE %s %s", buf, escape(ev.Text))
+	case chat.EvWarning:
+		return fmt.Sprintf("WARNING %s %s", buf, escape(ev.Text))
 	case chat.EvError:
 		return fmt.Sprintf("ERROR %s %s", buf, escape(ev.Text))
 	case chat.EvJoined:

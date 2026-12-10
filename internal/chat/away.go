@@ -229,7 +229,7 @@ func (c *Client) handleAwayDM(from peer.ID, b model.Body) {
 	if text == "" {
 		return
 	}
-	c.seen(fs, cleanNick(b.Nick), b.Age, ts)
+	c.noteAuthor(model.DMBuffer(fs), fs, cleanNick(b.Nick), b.Age, ts)
 	c.setPeerAway(fs, text, ts, awayDMTTL, model.DMBuffer(fs))
 	c.notice(model.DMBuffer(fs), "%s is away: %s", c.displayNick(fs), text)
 }

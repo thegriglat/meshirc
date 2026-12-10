@@ -132,6 +132,8 @@ type Client struct {
 	away     awayState           // own and peers' away state (away.go)
 	settings map[string]string   // user settings as stored (settings.go)
 
+	pp peerPrefs // ignore list and notify levels (ignore.go)
+
 	fetchMu      sync.Mutex
 	fetching     map[string]bool // auto-fetch in flight by CID
 	droppedFiles map[string]bool // files retracted this session (see dropFile)
@@ -303,27 +305,6 @@ func (c *Client) displayNick(peerID string) string {
 	return n + "·" + shortID(peerID)
 }
 
-// seen records that author used nick (and announced age recipient rcpt).
-func (c *Client) seen(author, nick, rcpt string, ts time.Time) {
-	if author == c.selfStr {
-		return
-	}
-	if nick != "" {
-		if err := c.st.SeenNick(author, nick, ts); err != nil {
-			c.logf("chat: seen nick: %v", err)
-		} else if cur, err := c.st.NickOf(author); err == nil && cur != "" {
-			c.mu.Lock()
-			c.nicks[author] = cur
-			c.mu.Unlock()
-		}
-	}
-	if rcpt != "" && keys.ValidRecipient(rcpt) {
-		if err := c.st.SetPeerAge(author, rcpt); err != nil {
-			c.logf("chat: set peer age: %v", err)
-		}
-	}
-}
-
 // resolvePeer turns a nick ("nick" or "nick·abcd") or peer ID into a peer ID.
 func (c *Client) resolvePeer(target string) (peer.ID, error) {
 	target = strings.TrimSpace(target)
@@ -371,7 +352,7 @@ func (c *Client) History(buffer string, limit int, before model.Cursor) ([]model
 	if ch := c.channel(buffer); ch != nil {
 		buffer = ch.name
 	}
-	return c.st.Messages(buffer, limit, before)
+	return c.visibleHistory(buffer, limit, before)
 }
 
 // Files implements Backend.
@@ -379,7 +360,8 @@ func (c *Client) Files(buffer string) ([]model.Message, error) {
 	if ch := c.channel(buffer); ch != nil {
 		buffer = ch.name
 	}
-	return c.st.Files(buffer)
+	msgs, err := c.st.Files(buffer)
+	return c.visible(msgs), err
 }
 
 // --- lifecycle ---

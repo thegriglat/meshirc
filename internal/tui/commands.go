@@ -275,6 +275,9 @@ func ParseCommand(line string) (Command, error) {
 		c.Nicks = args
 		return c, nil
 
+	case "whois", "wi", "ignore", "unignore", "notify":
+		return parsePeerCommand(name, args)
+
 	case "id":
 		if len(args) != 0 {
 			return Command{}, usage("/id")

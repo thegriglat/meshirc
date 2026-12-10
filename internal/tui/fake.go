@@ -61,6 +61,8 @@ type FakeBackend struct {
 
 	xferID uint64
 	fmisc  fakeMisc // away, ping, retry, settings (fake_misc.go)
+
+	peers fakePeers // /whois, /ignore, /notify (fake_peers.go)
 }
 
 // NewFakeBackend returns a fake with the given own nick. Peers alice and bob
@@ -125,6 +127,9 @@ func (f *FakeBackend) store(m model.Message) model.Message {
 
 // Inject stores m and emits it as EvMessage (as if it came from the network).
 func (f *FakeBackend) Inject(m model.Message) model.Message {
+	if f.injectFiltered(m) {
+		return m // an ignored peer
+	}
 	m = f.AddMessage(m)
 	mm := m
 	f.emit(chat.Event{Type: chat.EvMessage, Buffer: m.Buffer, Msg: &mm})
@@ -259,15 +264,7 @@ func (f *FakeBackend) InviteLink(channel string) (string, error) {
 }
 
 func (f *FakeBackend) resolve(target string) (string, error) {
-	if strings.HasPrefix(target, "12D3KooW") {
-		return target, nil
-	}
-	for id, n := range f.nicks {
-		if strings.EqualFold(n, target) {
-			return id, nil
-		}
-	}
-	return "", fmt.Errorf("unknown peer %q", target)
+	return f.resolveLocked(target)
 }
 
 // Invite implements chat.Backend.
@@ -455,7 +452,7 @@ func fakeSave(dir string, ref model.FileRef) (string, error) {
 func (f *FakeBackend) History(buffer string, limit int, before model.Cursor) ([]model.Message, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	all := append([]model.Message(nil), f.msgs[buffer]...)
+	all := f.visibleLocked(append([]model.Message(nil), f.msgs[buffer]...))
 	sort.SliceStable(all, func(i, j int) bool { return all[i].Cursor().Compare(all[j].Cursor()) < 0 })
 	if !before.IsZero() {
 		n := 0
@@ -494,7 +491,7 @@ func (f *FakeBackend) Files(buffer string) ([]model.Message, error) {
 			}
 		}
 		sort.SliceStable(ms, func(i, j int) bool { return ms[i].Cursor().Compare(ms[j].Cursor()) < 0 })
-		out = append(out, ms...)
+		out = append(out, f.visibleLocked(ms)...)
 	}
 	return out, nil
 }
@@ -592,6 +589,10 @@ func (f *FakeBackend) Simulate(interval time.Duration) {
 			case <-f.closed:
 				return
 			case <-t.C:
+			}
+			if i == 3 { // once: alice's nick taken by another key
+				f.SpoofAlice("#demo")
+				continue
 			}
 			id, nick := FakeAliceID, "alice"
 			if randN(2) == 0 {

@@ -170,12 +170,15 @@ func (c *Client) handleDM(m node.DirectMsg) {
 		return
 	}
 	from := m.From.String()
+	if c.isIgnored(from) {
+		return // DMs (and so invites) of ignored peers are dropped
+	}
 	ts := b.TS
 	if ts.IsZero() {
 		ts = time.Now().UTC()
 	}
 	nick := cleanNick(b.Nick)
-	c.seen(from, nick, b.Age, ts)
+	c.noteAuthor(model.DMBuffer(from), from, nick, b.Age, ts)
 	msg := model.Message{
 		ID: randomID(), Buffer: model.DMBuffer(from), Author: from, Nick: nick,
 		Kind: b.Kind, Text: b.Text, TS: ts,

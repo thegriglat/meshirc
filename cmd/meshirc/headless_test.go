@@ -33,6 +33,7 @@ func TestFormatEvent(t *testing.T) {
 		{chat.Event{Type: chat.EvMessage, Buffer: "#c", Msg: msg(model.KindFile, "", &model.FileRef{CID: "bafyx", Name: "ab.txt", Size: 5})}, `FILE #c ab.txt 5 bafyx bob·ioc4`},
 		{chat.Event{Type: chat.EvMessage, Buffer: "@" + pid, Msg: &model.Message{Buffer: "@" + pid, Author: pid, Nick: "bob", Kind: model.KindInvite, Text: "meshirc://join/x"}}, "INVITE @" + pid + " bob·ioc4 meshirc://join/x"},
 		{chat.Event{Type: chat.EvNotice, Text: "hello"}, "NOTICE * hello"},
+		{chat.Event{Type: chat.EvWarning, Buffer: "#c", Text: "nick x"}, "WARNING #c nick x"},
 		{chat.Event{Type: chat.EvError, Buffer: "#c", Text: "bad\tthing"}, `ERROR #c bad\tthing`},
 		{chat.Event{Type: chat.EvJoined, Buffer: "#c"}, "JOINED #c"},
 		{chat.Event{Type: chat.EvParted, Buffer: "#c"}, "PARTED #c"},
@@ -208,6 +209,36 @@ func TestHeadlessSmoke(t *testing.T) {
 	a.wait(`^MSG @\S+ bob·\S{4}: psst$`)
 	b.send("/who #smoke")
 	b.wait(`^WHO #smoke bob·\S{4} alice·\S{4}$`)
+	b.send("/whois alice")
+	b.wait(`^WHOIS ` + aid + ` nick=alice fp=[0-9a-f]{4}(-[0-9a-f]{4}){4} age=age1\S+ conn=direct last=\S+ channels=#smoke was=- ignored=no$`)
+	b.send("/ignore alice")
+	b.wait(`^OK ignoring ` + aid)
+	a.send("you cannot hear me")
+	a.send("/msg bob nor here")
+	a.wait(`^MSG #smoke alice·\S{4}: you cannot hear me$`)
+	a.wait(`^MSG @\S+ alice·\S{4}: nor here$`) // the DM is delivered
+	time.Sleep(time.Second)                    // and the channel line surely too
+	b.send("/ignore")
+	b.wait(`^IGNORED ` + aid + ` alice·`)
+	b.send("/unignore alice")
+	b.wait(`^OK unignored ` + aid)
+	a.send("/buffer #smoke")
+	a.send("now you can")
+	b.wait(`^MSG #smoke alice·\S{4}: now you can$`)
+	b.mu.Lock()
+	for _, l := range b.lines {
+		if strings.Contains(l, "cannot hear me") || strings.Contains(l, "nor here") {
+			t.Errorf("ignored line shown: %s", l)
+		}
+	}
+	b.mu.Unlock()
+	b.send("/buffer #smoke")
+	b.send("/history 20")
+	b.wait(`^HIST #smoke \S+ alice·\S{4}: you cannot hear me$`)
+	b.send("/notify #smoke mentions")
+	b.wait(`^NOTIFY #smoke mentions$`)
+	b.send("/notify")
+	b.wait(`^NOTIFY #smoke mentions$`)
 	b.send("/bogus")
 	b.wait(`^ERROR \* unknown command`)
 
@@ -230,5 +261,18 @@ func TestHeadlessSmoke(t *testing.T) {
 	case <-b.done:
 	case <-time.After(20 * time.Second):
 		t.Fatal("bob did not quit")
+	}
+}
+
+func TestWhoisLine(t *testing.T) {
+	w := chat.WhoisInfo{PeerID: pid, Nick: "bob", Fingerprint: "aaaa bbbb cccc dddd eeee", Conn: "relay (limited)",
+		PastNicks: []string{"b", "bb"}, Ignored: true}
+	want := "WHOIS " + pid + " nick=bob fp=aaaa-bbbb-cccc-dddd-eeee age=- conn=limited last=- channels=- was=b,bb ignored=yes"
+	if got := whoisLine(w); got != want {
+		t.Fatalf("got  %q\nwant %q", got, want)
+	}
+	w = chat.WhoisInfo{PeerID: pid, Self: true, LastSeen: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC), Channels: []string{"#a", "#b"}}
+	if got := whoisLine(w); !strings.Contains(got, "conn=self last=2026-01-02T03:04:05Z channels=#a,#b") {
+		t.Fatal(got)
 	}
 }
