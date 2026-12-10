@@ -529,11 +529,25 @@ func TestDMAndInvites(t *testing.T) {
 	send(t, a, "#priv", "welcome bob")
 	b.waitMsg("#priv", "welcome bob")
 
-	// Invite to an ID card / age recipient: link returned, nothing sent.
+	// Invite to an ID card: delivered by DM, addressed to the card's key.
 	link, err = a.Invite(ctx(t), e.IDCard(), "#priv")
-	if err != nil || !strings.Contains(link, "e=") {
+	if err != nil || link != "" {
 		t.Fatalf("Invite(IDCard) = %q, %v", link, err)
 	}
+	link = e.waitFor("card invite", func(ev Event) bool {
+		return ev.Type == EvMessage && ev.Buffer == "@"+a.SelfID() && ev.Msg != nil && ev.Msg.Kind == model.KindInvite
+	}).Msg.Text
+	if !strings.Contains(link, "e=") {
+		t.Fatalf("card invite %q", link)
+	}
+	if _, err := a.Invite(ctx(t), a.IDCard(), "#priv"); err == nil {
+		t.Fatal("invite to own card accepted")
+	}
+	if _, err := a.Invite(ctx(t), newTC(t, "frank", "").IDCard(), "#priv"); err == nil ||
+		!strings.Contains(err.Error(), "not reachable") {
+		t.Fatalf("invite to an unreachable card: %v", err)
+	}
+	// Age recipient: link returned, nothing sent.
 	if err := b.JoinLink(ctx(t), link); err == nil {
 		t.Fatal("bob opened eve's invite")
 	}

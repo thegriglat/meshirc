@@ -51,7 +51,7 @@ A message sent to an empty channel is kept and marked "(no peers yet, will sync)
 | Join by link | `/join meshirc://join/…` (or paste it and click) |
 | Show the link again | `/link [#chan]` |
 | Invite someone you already share a channel with | `/invite nick #friends` sends an addressed link by DM; they `/accept` or click it |
-| Invite a stranger safely | they run `/id` and send you their ID card `meshirc://id/<peerID>?age=age1…`; you run `/invite <card> #friends` and send back the link it prints |
+| Invite a stranger safely | they run `/id` and send you their ID card `meshirc://id/<peerID>?age=age1…` (public, safe to send anywhere); while they are online you run `/invite <card> #friends`, and the invite arrives in their meshirc DMs |
 
 An addressed link (`e=` parameter) is encrypted to the recipient's key: only they can open it,
 so it can travel over any messenger. A plain `k=` link works for anyone who has it.
@@ -71,8 +71,8 @@ and paths. `/help` prints the same list.
 | `/topic [text \| -]` | show or set the channel topic; `-` removes it |
 | `/who [#chan]`, `/names` | who is in a channel |
 | `/link [#chan]` | show the channel invite link |
-| `/invite nick [#chan]` | send an invite link by DM |
-| `/invite age1…\|meshirc://id/… [#chan]` | make an addressed link to pass on yourself |
+| `/invite nick\|meshirc://id/… [#chan]` | send an invite by DM (to an ID card: they must be online now) |
+| `/invite age1… [#chan]` | make an addressed link to pass on yourself |
 | `/accept [#chan]` | accept the newest invite (or the one to `#chan`) |
 | `/rekey [#chan] [nick…]` | new channel key; the listed members are left out |
 | **Messages** | |

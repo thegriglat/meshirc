@@ -30,6 +30,21 @@ type PingResult struct {
 	Relayed bool
 }
 
+// Reach makes sure there is a connection to p, connecting (DHT lookup if
+// needed) for up to PingConnectTimeout. Unlike Connect it does not trust p
+// for gossipsub. Failure matches ErrNotConnected.
+func (n *Node) Reach(ctx context.Context, p peer.ID) error {
+	if n.Online(p) {
+		return nil
+	}
+	cctx, cancel := context.WithTimeout(ctx, PingConnectTimeout)
+	defer cancel()
+	if err := n.connectID(cctx, p); err != nil {
+		return fmt.Errorf("%w: %v", ErrNotConnected, err)
+	}
+	return nil
+}
+
 // Ping measures the round trip time to p with the standard libp2p ping
 // protocol (/ipfs/ping/1.0.0, served by every libp2p host). Without a
 // connection it returns ErrNotConnected, or with connect == true first

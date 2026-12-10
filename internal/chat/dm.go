@@ -229,11 +229,7 @@ func (c *Client) Invite(ctx context.Context, target, channel string) (string, er
 		}
 		return sealed(target)
 	case strings.HasPrefix(target, keys.IDCardPrefix):
-		_, rcpt, err := keys.ParseIDCard(target)
-		if err != nil {
-			return "", err
-		}
-		return sealed(rcpt)
+		return "", c.inviteCard(ctx, target, sealed)
 	}
 
 	p, err := c.resolvePeer(target)
@@ -256,6 +252,38 @@ func (c *Client) Invite(ctx context.Context, target, channel string) (string, er
 		return "", err
 	}
 	return "", nil
+}
+
+// inviteCard delivers an invite addressed to the age key of an ID card by
+// DM to the card's peer, which must be online: the invite goes only to
+// someone reachable right now, never through another messenger. The
+// card's age key is used for this invite only (a card is not a signed
+// statement of its peer, so it does not replace the key the peer announces).
+func (c *Client) inviteCard(ctx context.Context, card string, sealed func(rcpt string) (string, error)) error {
+	pid, rcpt, err := keys.ParseIDCard(card)
+	if err != nil {
+		return err
+	}
+	p, err := peer.Decode(pid)
+	if err != nil {
+		return err
+	}
+	if p == c.self {
+		return errors.New("that is your own ID card")
+	}
+	link, err := sealed(rcpt)
+	if err != nil {
+		return err
+	}
+	if c.isClosed() {
+		return ErrClosed
+	}
+	if err := c.n.Reach(ctx, p); err != nil {
+		c.logf("chat: invite %s: %v", p, err)
+		return fmt.Errorf("%s is not reachable now: an invite goes only to someone online; "+
+			"ask them to start meshirc and try again", c.displayNick(pid))
+	}
+	return c.sendDM(ctx, p, model.KindInvite, link)
 }
 
 func randomID() string {

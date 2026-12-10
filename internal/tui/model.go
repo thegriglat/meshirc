@@ -11,6 +11,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/thegriglat/meshirc/internal/chat"
+	"github.com/thegriglat/meshirc/internal/keys"
 	"github.com/thegriglat/meshirc/internal/model"
 )
 
@@ -969,7 +970,7 @@ func (m *Model) execute(c Command) tea.Cmd {
 				return lineMsg{buffer: here, text: "invite link for " + c.Target +
 					" (only they can open it; pass it on through any messenger):", link: link}, nil
 			}
-			return lineMsg{buffer: here, text: "invited " + c.Target + " to " + ch}, nil
+			return lineMsg{buffer: here, text: "invited " + m.inviteeName(c.Target) + " to " + ch}, nil
 		})
 
 	case CmdLink:
@@ -1094,3 +1095,18 @@ func (m *Model) execute(c Command) tea.Cmd {
 type syntheticEvent struct{ ev chat.Event }
 
 func eventMsgNoRearm(ev chat.Event) tea.Msg { return syntheticEvent{ev} }
+
+// inviteeName is how an /invite target is shown: an ID card as the nick of
+// its peer ("peer·abcd" if unknown), anything else as typed.
+func (m *Model) inviteeName(target string) string {
+	card, ok := strings.CutPrefix(target, keys.IDCardPrefix)
+	pid, _, _ := strings.Cut(card, "?")
+	if !ok || pid == "" {
+		return target
+	}
+	nick := stripShort(m.b.NickOf(pid))
+	if nick == "" {
+		nick = "peer"
+	}
+	return displayNick(nick, pid)
+}

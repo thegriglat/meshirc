@@ -156,10 +156,10 @@ func TestCmdPopupInsert(t *testing.T) {
 	}
 	// the syntax hint replaces the list
 	l := m.layout()
-	if l.cmd.hint != "/invite nick [#chan] | age1…|meshirc://id/… [#chan]" {
+	if l.cmd.hint != "/invite nick|meshirc://id/… [#chan] | age1… [#chan]" {
 		t.Fatalf("hint %q", l.cmd.hint)
 	}
-	if rows := plainRows(m); !strings.Contains(rows[l.cmd.hintY], "/invite nick [#chan]") {
+	if rows := plainRows(m); !strings.Contains(rows[l.cmd.hintY], "/invite nick|meshirc://id/… [#chan]") {
 		t.Fatalf("hint not drawn: %q", rows[l.cmd.hintY])
 	}
 	// Enter on an incomplete command inserts the selection, does not run

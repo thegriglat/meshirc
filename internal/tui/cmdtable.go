@@ -57,8 +57,8 @@ var commands = []cmdSpec{
 	{name: "reply", aliases: []string{"re"}, forms: []cmdForm{{"nick[~N] text", "answer nick's last (or N-th last) message here; it is quoted above yours"}}},
 	{name: "me", forms: []cmdForm{{"text", "action"}}},
 	{name: "invite", forms: []cmdForm{
-		{"nick [#chan]", "send an invite link by DM"},
-		{"age1…|meshirc://id/… [#chan]", "make an addressed link to pass on yourself"}}},
+		{"nick|meshirc://id/… [#chan]", "send an invite by DM (to an ID card: they must be online now)"},
+		{"age1… [#chan]", "make an addressed link to pass on yourself"}}},
 	{name: "id", bare: true, forms: []cmdForm{{"", "show your ID card (for others' /invite)"}}},
 	{name: "link", bare: true, arg: argChan, forms: []cmdForm{{"[#chan]", "show the channel invite link"}}},
 	{name: "accept", bare: true, arg: argChan, forms: []cmdForm{{"[#chan]", "accept the newest invite (or the one to #chan)"}}},

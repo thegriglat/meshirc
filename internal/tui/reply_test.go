@@ -115,3 +115,16 @@ func TestReplyCommand(t *testing.T) {
 		checkView(t, m, sz[0], sz[1])
 	}
 }
+
+func TestInviteByCard(t *testing.T) {
+	m, fb := setupDemo(t, 0)
+	m.focusName("#demo")
+	enter(m, "/invite meshirc://id/"+FakeBobID+"?age=age1bob")
+	pump(m, fb)
+	if s := bufText(m, mustBuf(t, m, "#demo")); !strings.Contains(s, "invited bob·b0b0 to #demo") {
+		t.Fatalf("timeline:\n%s", s)
+	}
+	if got := fb.Calls[len(fb.Calls)-1]; !strings.HasPrefix(got, "Msg "+FakeBobID+" meshirc://join/demo") {
+		t.Fatalf("call %q", got)
+	}
+}

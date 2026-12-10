@@ -273,8 +273,11 @@ func (f *FakeBackend) Invite(ctx context.Context, target, channel string) (strin
 	if err != nil {
 		return "", err
 	}
-	if strings.HasPrefix(target, "age1") || strings.HasPrefix(target, "meshirc://id/") {
+	if strings.HasPrefix(target, "age1") {
 		return link, nil
+	}
+	if card, ok := strings.CutPrefix(target, "meshirc://id/"); ok { // delivered by DM, like chat
+		target, _, _ = strings.Cut(card, "?")
 	}
 	_, err = f.Msg(ctx, target, link)
 	return "", err

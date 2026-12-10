@@ -120,8 +120,12 @@ type Backend interface {
 	//     invite (secret sealed with age, e=) is sent by DM; otherwise a plain
 	//     k= link is sent by DM (the DM stream is already end-to-end
 	//     encrypted). Returns link "" on success.
-	//   - age recipient / ID card: nothing is sent; the addressed link is
-	//     returned for the user to pass on through any messenger.
+	//   - ID card: an invite addressed to the card's age key is sent by DM
+	//     to the card's peer, connecting through the DHT if needed (about
+	//     10 s). The peer must be online; otherwise an error, nothing is
+	//     queued. Returns link "".
+	//   - age recipient: nothing is sent (no peer to send to); the addressed
+	//     link is returned for the user to pass on through any messenger.
 	Invite(ctx context.Context, target, channel string) (link string, err error)
 	// IDCard returns the own ID card: meshirc://id/<peerID>?age=<age1…>.
 	IDCard() string

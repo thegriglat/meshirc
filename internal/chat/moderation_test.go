@@ -286,10 +286,12 @@ func TestRekeyExclusion(t *testing.T) {
 	d := newTC(t, "dave", "")
 	connect(t, d, a)
 	connect(t, d, b)
-	sealed, err := a.Invite(ctx(t), d.IDCard(), "#club") // addressed (e=) link
-	if err != nil {
+	if _, err := a.Invite(ctx(t), d.IDCard(), "#club"); err != nil { // addressed (e=) DM
 		t.Fatal(err)
 	}
+	sealed := d.waitFor("invite", func(ev Event) bool {
+		return ev.Type == EvMessage && ev.Msg != nil && ev.Msg.Kind == model.KindInvite
+	}).Msg.Text
 	if err := d.JoinLink(ctx(t), sealed); err != nil {
 		t.Fatal(err)
 	}
