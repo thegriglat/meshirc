@@ -143,8 +143,8 @@ func ParseCommand(line string) (Command, error) {
 		}
 		return Command{Kind: CmdCreate, Channel: ch}, nil
 
-	case "part":
-		return optChannel(CmdPart, args, "/part [#chan]")
+	case "leave":
+		return optChannel(CmdPart, args, "/leave [#chan]")
 
 	case "accept":
 		return optChannel(CmdAccept, args, "/accept [#chan]")
@@ -312,13 +312,13 @@ func ParseCommand(line string) (Command, error) {
 		return Command{Kind: CmdClear}, nil
 	case "art":
 		return Command{Kind: CmdArt, Text: strings.TrimSpace(rest)}, nil
-	case "buffer":
+	case "goto":
 		if len(args) != 1 {
-			return Command{}, usage("/buffer N|name")
+			return Command{}, usage("/goto N|name")
 		}
 		if n, err := strconv.Atoi(args[0]); err == nil {
 			if n < 1 {
-				return Command{}, usage("/buffer N|name  (N ≥ 1)")
+				return Command{}, usage("/goto N|name  (N ≥ 1)")
 			}
 			return Command{Kind: CmdBuffer, Num: n}, nil
 		}

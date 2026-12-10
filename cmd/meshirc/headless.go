@@ -19,7 +19,7 @@ import (
 )
 
 // Headless mode: one command per stdin line (TUI syntax, see tui.ParseCommand,
-// plus "/buffer #x" or "/b #x" to switch the current buffer, "/id" and
+// plus "/goto #x" (or "/buffer", "/b") to switch the current buffer, "/id" and
 // "/history [n]"), one line per event on stdout. Line formats (fields are
 // space separated; "*" stands for the status buffer; free text is last and
 // has newlines/control characters escaped):
@@ -153,9 +153,9 @@ func (h *headless) exec(ctx context.Context, line string) error {
 	// Headless-only commands.
 	if fields := strings.Fields(line); len(fields) > 0 && strings.HasPrefix(line, "/") {
 		switch strings.ToLower(fields[0]) {
-		case "/buffer", "/b":
+		case "/goto", "/buffer", "/b":
 			if len(fields) != 2 {
-				return fmt.Errorf("usage: /buffer #chan|@peerID")
+				return fmt.Errorf("usage: /goto #chan|@peerID")
 			}
 			b := fields[1]
 			if !strings.HasPrefix(b, "#") && !strings.HasPrefix(b, "@") {
@@ -192,7 +192,7 @@ func (h *headless) exec(ctx context.Context, line string) error {
 	}
 	needBuf := func() error {
 		if h.cur == "" {
-			return fmt.Errorf("no current buffer (use /join or /buffer)")
+			return fmt.Errorf("no current buffer (use /join or /goto)")
 		}
 		return nil
 	}
@@ -337,7 +337,7 @@ func (h *headless) exec(ctx context.Context, line string) error {
 		}
 		h.printf("CONNECTED %d %s", len(ps), strings.Join(ids, " "))
 	case tui.CmdHelp:
-		h.printf("OK commands: /join /create /part /nick /msg /query /close /me /reply /topic /invite /link /share /get /files /delete /rekey /whois /ignore /unignore /notify /away /back /ping /retry /set /art /who /peers /id /buffer /history /quit")
+		h.printf("OK commands: /join /create /leave /nick /msg /query /close /me /reply /topic /invite /link /share /get /files /delete /rekey /whois /ignore /unignore /notify /away /back /ping /retry /set /art /who /peers /id /goto /history /quit")
 	case tui.CmdReply:
 		if err := needBuf(); err != nil {
 			return err

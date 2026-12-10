@@ -86,7 +86,7 @@ type Model struct {
 	emo     picker    // emoticon popup (picker.go)
 	cmdp    cmdPopup  // command popup (cmdpopup.go)
 	pathp   pathPopup // /share and /open path popup (pathpopup.go)
-	bufp    bufPopup  // /buffer popup (bufpopup.go)
+	bufp    bufPopup  // /goto popup (bufpopup.go)
 	nav     navState  // Ctrl+X, "new below" (nav.go)
 
 	width, height int

@@ -472,10 +472,10 @@ func TestCommandsAgainstFake(t *testing.T) {
 	if !strings.Contains(bufText(m, m.current()), "invited bob to #secretroom") {
 		t.Fatal("/invite")
 	}
-	enter(m, "/part")
+	enter(m, "/leave")
 	pump(m, fb)
 	if _, b := m.find("#secretroom"); b != nil {
-		t.Fatal("/part kept buffer")
+		t.Fatal("/leave kept buffer")
 	}
 	enter(m, "/join meshirc://join/linked?k=zz")
 	pump(m, fb)

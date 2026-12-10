@@ -129,7 +129,7 @@ func (c *Client) join(ctx context.Context, name, secret string, joinedAt time.Ti
 	if ch, ok := c.chans[key]; ok {
 		c.mu.Unlock()
 		if ch.secret != secret {
-			return fmt.Errorf("already in %s with a different key (/part it first)", ch.name)
+			return fmt.Errorf("already in %s with a different key (/leave it first)", ch.name)
 		}
 		c.emit(Event{Type: EvJoined, Buffer: ch.name})
 		return nil
@@ -167,7 +167,7 @@ func (c *Client) join(ctx context.Context, name, secret string, joinedAt time.Ti
 		c.mu.Unlock()
 		cancel()
 		if other.secret != secret {
-			return fmt.Errorf("already in %s with a different key (/part it first)", other.name)
+			return fmt.Errorf("already in %s with a different key (/leave it first)", other.name)
 		}
 		c.emit(Event{Type: EvJoined, Buffer: other.name})
 		return nil

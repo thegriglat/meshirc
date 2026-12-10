@@ -11,7 +11,7 @@ import (
 // of matching commands (usage and description, from the command table)
 // floats over the timeline. Up/Down (Ctrl+P/Ctrl+N) select, Tab inserts
 // "/name ", Enter too, except on an exact command that runs without
-// arguments ("/quit", "/q", "/part"): that is submitted as usual. Esc
+// arguments ("/quit", "/q", "/leave"): that is submitted as usual. Esc
 // closes the list until the line stops being a lone "/word"; a click on an
 // item inserts it. Once a space follows a known command, a one-line syntax
 // hint replaces the list.
@@ -118,7 +118,7 @@ func (m *Model) cmdInsert(c *cmdSpec) {
 	m.cmdp = cmdPopup{}
 	m.comp = completion{}
 	m.pathSync() // "/share ": the path popup lists the current directory
-	m.bufSync()  // "/buffer ": the buffer popup lists all buffers
+	m.bufSync()  // "/goto ": the buffer popup lists all buffers
 }
 
 // cmdSync runs after the input handled a typing key.

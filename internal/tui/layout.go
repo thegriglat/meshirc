@@ -46,7 +46,7 @@ type layout struct {
 	pop   pickerBox // emoticon popup over the timeline (picker.go)
 	cmd   cmdBox    // command popup or syntax hint (cmdpopup.go)
 	path  pathBox   // /share and /open path popup (pathpopup.go)
-	buf   bufBox    // /buffer popup (bufpopup.go)
+	buf   bufBox    // /goto popup (bufpopup.go)
 	below belowBox  // "new below" badge (nav.go)
 }
 

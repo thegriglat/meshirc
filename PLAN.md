@@ -235,7 +235,7 @@ Payload по `/meshirc/dm/1.0.0` = JSON `model.Body` (kind text/action/invite/bl
 (из неё строятся `/help`, всплывающий список по `/` и подсказки синтаксиса).
 
 ```
-/join #chan [secret] | /join meshirc://...   /create #chan   /part [#chan]   /link [#chan]
+/join #chan [secret] | /join meshirc://...   /create #chan   /leave [#chan]   /link [#chan]
 /invite nick [#chan] | /invite age1…|meshirc://id/… [#chan]   /accept [#chan]   /id
 /nick name   /msg nick text   /query nick   /close [буфер]   /me text   /delete [n]
 /reply ник[~N] текст (/re)
@@ -244,14 +244,14 @@ Payload по `/meshirc/dm/1.0.0` = JSON `model.Body` (kind text/action/invite/bl
 /whois ник   /ignore [ник]   /unignore ник   /notify [#chan|буфер] [all|mentions|none]
 /away [текст]   /back   /ping [ник]   /retry [#chan]   /set [ключ [значение]]
 /art [имя [аргументы…]] | /art --init
-/buffer N|имя (/buf, /b, /N)   /clear   /help   /quit
+/goto N|имя (/buffer, /buf, /b, /N)   /clear   /help   /quit
 ```
 
 `/topic` без аргумента показывает тему (кто и когда поставил), `/topic -` снимает её; работает
 только в буфере канала. Тема видна в заголовке после имени канала (приглушённо, обрезается по
 ширине). `/query nick` (`nick`, `nick·abcd` или PeerID, как `/msg`) открывает личку без отправки
 (`Backend.Query`); `/query nick текст` = `/msg`. `/close [буфер]` закрывает личку (или другой
-служебный буфер) без выхода; для канала — подсказка `/part`, статус не закрывается. Закрытая
+служебный буфер) без выхода; для канала — подсказка `/leave`, статус не закрывается. Закрытая
 личка открывается снова при новом сообщении собеседника.
 
 **Кто есть кто** (`chat/whois.go`, `chat/ignore.go`, `store/peers2.go`, миграция 6):
@@ -276,13 +276,13 @@ Payload по `/meshirc/dm/1.0.0` = JSON `model.Body` (kind text/action/invite/bl
 (упоминания и лички первыми), PgUp/PgDn — прокрутка (PgUp в начале подгружает старую историю
 через `History(before)`), End / Ctrl+End — вниз, Tab — дополнение команд, каналов, ников
 и путей в `/share`, `/` в начале строки — список команд, `:` — выбор смайлика, F2 — список
-участников, Ctrl+G — вписывает `/buffer `.
+участников, Ctrl+G — вписывает `/goto `.
 
-Всплывающий список буферов (`bufpopup.go`): пока в строке `/buffer текст` (`/buf`, `/b`), над
+Всплывающий список буферов (`bufpopup.go`): пока в строке `/goto текст` (`/buffer`, `/buf`, `/b`), над
 вводом — буферы, в имени которых есть текст (без регистра, `#`/`@` необязательны): точное
 совпадение (и буфер N для числа), затем по префиксу, затем остальные, внутри — порядок сайдбара;
 номер и счётчик непрочитанного как в сайдбаре. Up/Down/Tab — выбор, Enter или щелчок — переход
-(строка становится `/buffer N` и уходит как обычно), Esc — закрыть. Без совпадений Enter
+(строка становится `/goto N` и уходит как обычно), Esc — закрыть. Без совпадений Enter
 работает по-старому. Ctrl+K не взят: в поле ввода это «удалить до конца строки».
 
 Файлы в буфере нумеруются по порядку появления в сессии (`[3] report.pdf  2.1 MiB`);

@@ -92,7 +92,7 @@ func TestBufPopupEnter(t *testing.T) {
 		t.Fatalf("enter: at %q unread %d input %q", m.current().name, m.current().unread, m.input.Value())
 	}
 	// Down/Tab/Up select
-	typeKeys(m, "/buffer a")
+	typeKeys(m, "/goto a")
 	send(m, key(tea.KeyDown))
 	send(m, key(tea.KeyTab))
 	send(m, key(tea.KeyTab))
@@ -102,12 +102,12 @@ func TestBufPopupEnter(t *testing.T) {
 		t.Fatalf("select: at %q", m.current().name)
 	}
 	send(m, key(tea.KeyUp)) // no popup: history
-	if v := m.input.Value(); v != "/buffer 3" {
+	if v := m.input.Value(); v != "/goto 3" {
 		t.Fatalf("history %q", v)
 	}
 	m.input.SetValue("")
 	// no match: the old error
-	typeKeys(m, "/buffer zzz")
+	typeKeys(m, "/goto zzz")
 	if m.layout().buf.ok {
 		t.Fatal("popup without matches")
 	}
@@ -119,22 +119,22 @@ func TestBufPopupEnter(t *testing.T) {
 
 func TestBufPopupEsc(t *testing.T) {
 	m, _ := setupBufs(t)
-	typeKeys(m, "/buffer c")
+	typeKeys(m, "/goto c")
 	if !m.layout().buf.ok {
 		t.Fatal("not shown")
 	}
 	send(m, key(tea.KeyEsc))
-	if m.layout().buf.ok || m.input.Value() != "/buffer c" {
+	if m.layout().buf.ok || m.input.Value() != "/goto c" {
 		t.Fatalf("esc: input %q", m.input.Value())
 	}
 	if m.layout().cmd.hint == "" {
 		t.Fatal("no syntax hint after esc")
 	}
-	send(m, key(tea.KeyEnter)) // as before: /buffer c is ambiguous
+	send(m, key(tea.KeyEnter)) // as before: /goto c is ambiguous
 	if m.cur != 0 || !strings.Contains(bufText(m, m.current()), "ambiguous") {
 		t.Fatalf("enter after esc: at %q", m.current().name)
 	}
-	typeKeys(m, "/buffer c")
+	typeKeys(m, "/goto c")
 	typeKeys(m, "0")
 	if got := bufPopupTitles(m); len(got) != 3 {
 		t.Fatalf("reopened: %v", got)
@@ -146,14 +146,14 @@ func TestBufPopupHotkey(t *testing.T) {
 	m.focus(3)
 	typeKeys(m, "draft")
 	send(m, key(bufHotkey))
-	if v := m.input.Value(); v != "/buffer " {
+	if v := m.input.Value(); v != "/goto " {
 		t.Fatalf("hotkey: %q", v)
 	}
 	l := m.layout()
 	if len(bufPopupTitles(m)) != len(m.buffers) || l.cmd.ok || l.cmd.hint != "" {
 		t.Fatalf("popup %v cmd %+v", bufPopupTitles(m), l.cmd)
 	}
-	if x := l.tlX + len(m.input.Prompt) + len("/buffer "); l.buf.x != min(x, l.w-l.buf.w) {
+	if x := l.tlX + len(m.input.Prompt) + len("/goto "); l.buf.x != min(x, l.w-l.buf.w) {
 		t.Fatalf("x %d, want under the text at %d", l.buf.x, x)
 	}
 	typeKeys(m, "c02")
@@ -169,8 +169,8 @@ func TestBufPopupFromCmdPopup(t *testing.T) {
 	if !m.layout().cmd.ok || m.layout().buf.ok {
 		t.Fatal("command list not shown for /b")
 	}
-	send(m, key(tea.KeyEnter)) // /buffer is first for /b: inserted
-	if m.input.Value() != "/buffer " || m.layout().cmd.ok || !m.layout().buf.ok {
+	send(m, key(tea.KeyEnter)) // /goto is first for /b: inserted
+	if m.input.Value() != "/goto " || m.layout().cmd.ok || !m.layout().buf.ok {
 		t.Fatalf("after enter: %q cmd %v buf %v", m.input.Value(), m.layout().cmd.ok, m.layout().buf.ok)
 	}
 }

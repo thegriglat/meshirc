@@ -67,7 +67,7 @@ and paths. `/help` prints the same list.
 | `/join #chan [secret]`, `/j` | join a public channel; a secret must be a generated one |
 | `/join meshirc://...` | join by invite link |
 | `/create #chan` | create a private channel, print its invite link |
-| `/part [#chan]`, `/leave` | leave a channel |
+| `/leave [#chan]`, `/part` | leave a channel |
 | `/topic [text \| -]` | show or set the channel topic; `-` removes it |
 | `/who [#chan]`, `/names` | who is in a channel |
 | `/link [#chan]` | show the channel invite link |
@@ -80,7 +80,7 @@ and paths. `/help` prints the same list.
 | `/me text` | action |
 | `/msg nick text` | direct message (opens an `@` buffer) |
 | `/query nick` | open a DM buffer without sending |
-| `/close [buffer]` | close a DM buffer (channels: `/part`) |
+| `/close [buffer]` | close a DM buffer (channels: `/leave`) |
 | `/delete [n]`, `/del` | delete your last (or n-th last) message here |
 | **People** | |
 | `/nick name` | change your nick |
@@ -103,7 +103,7 @@ and paths. `/help` prints the same list.
 | `/set [key [value]]` | show or change settings (see below) |
 | `/notify [#chan\|buffer] [all\|mentions\|none]` | how loud a buffer is; no level: show it |
 | `/members`, `/nicks` | show or hide the member list (also F2) |
-| `/buffer N\|name`, `/buf`, `/b`, `/N` | go to a buffer by number or name; a popup lists the matching buffers as you type |
+| `/goto N\|name`, `/buffer`, `/buf`, `/b`, `/N` | go to a buffer by number or name; a popup lists the matching buffers as you type |
 | `/clear` | clear this buffer's timeline |
 | **Misc** | |
 | `/peers` | meshirc peers and DHT state |
@@ -117,7 +117,7 @@ and paths. `/help` prints the same list.
 |---|---|
 | Ctrl+N / Ctrl+P, Alt+1..9 | switch buffers |
 | Ctrl+X or Alt+A | next buffer with unread messages (mentions and DMs first) |
-| Ctrl+G | type `/buffer `: a popup lists buffers whose name contains the typed text (prefix matches first; Up/Down or Tab select, Enter goes, Esc closes) |
+| Ctrl+G | type `/goto `: a popup lists buffers whose name contains the typed text (prefix matches first; Up/Down or Tab select, Enter goes, Esc closes) |
 | PgUp / PgDn | scroll (PgUp at the top loads older history) |
 | End or Ctrl+End | back to the bottom |
 | Up / Down | input history |
@@ -199,7 +199,7 @@ and keep their signatures — and dropped into your art folder.
 
 ## Headless mode and bots
 
-`meshirc --headless` reads one command per line on stdin (the TUI syntax, plus `/buffer #chan`
+`meshirc --headless` reads one command per line on stdin (the TUI syntax, plus `/goto #chan`
 to pick the current buffer and `/history [n]`) and prints one event per line on stdout. Logs go
 to stderr. The full line format is the comment at the top of
 [`cmd/meshirc/headless.go`](cmd/meshirc/headless.go). Example output:

@@ -187,7 +187,7 @@ func TestHeadlessSmoke(t *testing.T) {
 	a.wait(`^BUFFER @\S+$`)
 	a.send("/close")
 	a.wait(`^BUFFER \*$`)
-	a.send("/buffer #smoke")
+	a.send("/goto #smoke")
 
 	src := filepath.Join(t.TempDir(), "note.txt")
 	os.WriteFile(src, []byte("file body"), 0o600)
@@ -222,7 +222,7 @@ func TestHeadlessSmoke(t *testing.T) {
 	b.wait(`^IGNORED ` + aid + ` alice·`)
 	b.send("/unignore alice")
 	b.wait(`^OK unignored ` + aid)
-	a.send("/buffer #smoke")
+	a.send("/goto #smoke")
 	a.send("now you can")
 	b.wait(`^MSG #smoke alice·\S{4}: now you can$`)
 	b.mu.Lock()
@@ -232,7 +232,7 @@ func TestHeadlessSmoke(t *testing.T) {
 		}
 	}
 	b.mu.Unlock()
-	b.send("/buffer #smoke")
+	b.send("/goto #smoke")
 	b.send("/history 20")
 	b.wait(`^HIST #smoke \S+ alice·\S{4}: you cannot hear me$`)
 	b.send("/notify #smoke mentions")

@@ -10,14 +10,14 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-// Buffer popup: while a "/buffer text" line (or "/buf", "/b") is typed, the
+// Buffer popup: while a "/goto text" line (or "/buffer", "/buf", "/b") is typed, the
 // buffers whose title or name contains text (case-insensitive; "#" and "@"
 // optional) float over the timeline with their sidebar number and unread
 // badge: exact matches (and buffer N for a number) first, then prefix
 // matches, then the rest, each in sidebar order. Empty text lists all.
 // Up/Down (Ctrl+P/Ctrl+N, Tab/Shift+Tab) select, Enter or a click goes to
-// the buffer (as "/buffer N"), Esc closes the popup until the input
-// changes, the wheel scrolls. Ctrl+G puts "/buffer " into the input.
+// the buffer (as "/goto N"), Esc closes the popup until the input
+// changes, the wheel scrolls. Ctrl+G puts "/goto " into the input.
 
 const bufHotkey = tea.KeyCtrlG // Ctrl+K is the input's kill-to-end
 
@@ -36,10 +36,10 @@ type bufBox struct {
 	items []int
 }
 
-// bufQuery returns the text after "/buffer ", "/buf " or "/b " and the
+// bufQuery returns the text after "/goto ", "/buffer ", "/buf " or "/b " and the
 // length of that head, if v is such a line with a single argument.
 func bufQuery(v string) (head int, q string, ok bool) {
-	for _, c := range []string{"/buffer ", "/buf ", "/b "} {
+	for _, c := range []string{"/goto ", "/buffer ", "/buf ", "/b "} {
 		if len(v) >= len(c) && strings.EqualFold(v[:len(c)], c) {
 			q = v[len(c):]
 			if strings.ContainsAny(q, " \t") {
@@ -129,9 +129,9 @@ func (m *Model) bufSync() {
 	}
 }
 
-// bufOpen is the hotkey: the input becomes "/buffer " with the popup open.
+// bufOpen is the hotkey: the input becomes "/goto " with the popup open.
 func (m *Model) bufOpen() {
-	m.input.SetValue("/buffer ")
+	m.input.SetValue("/goto ")
 	m.input.CursorEnd()
 	m.comp = completion{}
 	m.cmdSync()
@@ -140,7 +140,7 @@ func (m *Model) bufOpen() {
 }
 
 // bufKey handles a key while the popup is shown; false lets the normal
-// handling run. Enter turns the line into "/buffer N" and lets it submit.
+// handling run. Enter turns the line into "/goto N" and lets it submit.
 func (m *Model) bufKey(k tea.KeyMsg) bool {
 	items := m.bufItems()
 	if len(items) == 0 {
@@ -156,7 +156,7 @@ func (m *Model) bufKey(k tea.KeyMsg) bool {
 		m.bufp.sel = (sel + d + len(items)) % len(items)
 		m.bufp.off = follow(m.bufp.off, m.bufp.sel, m.layout().buf.rows)
 	case tea.KeyEnter:
-		m.input.SetValue(fmt.Sprintf("/buffer %d", items[sel]+1))
+		m.input.SetValue(fmt.Sprintf("/goto %d", items[sel]+1))
 		return false
 	case tea.KeyEsc:
 		m.bufp.hidden = m.input.Value()
@@ -245,7 +245,7 @@ func (m *Model) bufMouse(l layout, ev tea.MouseMsg) (tea.Cmd, bool) {
 		m.bufp.off, m.bufp.sel = p.wheel(len(p.items), m.bufSel(len(p.items)), ev.Button == tea.MouseButtonWheelUp)
 	case tea.MouseButtonLeft:
 		if i := p.itemAt(ev.X, ev.Y); i >= 0 {
-			m.input.SetValue(fmt.Sprintf("/buffer %d", p.items[i]+1))
+			m.input.SetValue(fmt.Sprintf("/goto %d", p.items[i]+1))
 			return m.submit(), true
 		}
 	}

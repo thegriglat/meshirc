@@ -123,7 +123,7 @@ func (m *Model) closeTarget(arg string) (int, error) {
 	case b.isStatus():
 		return -1, errors.New("the status buffer cannot be closed")
 	case b.isChannel():
-		return -1, fmt.Errorf("use /part %s to leave the channel", b.name)
+		return -1, fmt.Errorf("use /leave %s to leave the channel", b.name)
 	}
 	return i, nil
 }

@@ -69,9 +69,9 @@ func TestBufferCommand(t *testing.T) {
 	fb.Inject(model.Message{Buffer: model.DMBuffer(FakeBobID), Author: FakeBobID, Nick: "bob", Text: "hi"})
 	pump(m, fb)
 	for _, c := range []struct{ in, want string }{
-		{"/2", "#demo"}, {"/3", "#random"}, {"/1", ""}, {"/buffer 2", "#demo"},
-		{"/buffer #random", "#random"}, {"/buffer demo", "#demo"}, {"/buffer ran", "#random"},
-		{"/buffer status", ""}, {"/buffer bob", model.DMBuffer(FakeBobID)},
+		{"/2", "#demo"}, {"/3", "#random"}, {"/1", ""}, {"/goto 2", "#demo"},
+		{"/goto #random", "#random"}, {"/goto demo", "#demo"}, {"/goto ran", "#random"},
+		{"/goto status", ""}, {"/goto bob", model.DMBuffer(FakeBobID)},
 	} {
 		enter(m, c.in)
 		if got := m.current().name; got != c.want {
@@ -79,7 +79,7 @@ func TestBufferCommand(t *testing.T) {
 		}
 	}
 	enter(m, "/9")
-	enter(m, "/buffer nope")
+	enter(m, "/goto nope")
 	txt := bufText(m, m.current())
 	if !strings.Contains(txt, "no buffer 9") || !strings.Contains(txt, "no buffer nope") {
 		t.Fatalf("errors:\n%s", txt)

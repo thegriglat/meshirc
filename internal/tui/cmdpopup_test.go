@@ -48,9 +48,9 @@ func TestCommandTable(t *testing.T) {
 		}
 	}
 	// every command kind ParseCommand produces comes from a table entry
-	for _, line := range []string{"/join #a", "/join meshirc://x", "/create #a", "/part", "/nick a", "/msg a b",
+	for _, line := range []string{"/join #a", "/join meshirc://x", "/create #a", "/leave", "/nick a", "/msg a b",
 		"/me a", "/invite a", "/share /etc/hosts", "/get", "/who", "/id", "/peers", "/help", "/quit", "/clear",
-		"/accept", "/open", "/files", "/delete", "/rekey", "/buffer 2", "/link"} {
+		"/accept", "/open", "/files", "/delete", "/rekey", "/goto 2", "/link"} {
 		c, err := ParseCommand(line)
 		if err != nil || c.Kind == CmdText || c.Kind == CmdNone {
 			t.Errorf("%q: %v %v", line, c.Kind, err)
@@ -72,8 +72,8 @@ func TestParseBuffer(t *testing.T) {
 	for in, want := range map[string]Command{
 		"/2":              {Kind: CmdBuffer, Num: 2},
 		"/12":             {Kind: CmdBuffer, Num: 12},
-		"/buffer 3":       {Kind: CmdBuffer, Num: 3},
-		"/buffer #random": {Kind: CmdBuffer, Target: "#random"},
+		"/goto 3":       {Kind: CmdBuffer, Num: 3},
+		"/goto #random": {Kind: CmdBuffer, Target: "#random"},
 		"/buf rand":       {Kind: CmdBuffer, Target: "rand"},
 	} {
 		got, err := ParseCommand(in)
@@ -81,7 +81,7 @@ func TestParseBuffer(t *testing.T) {
 			t.Errorf("%q: %+v %v", in, got, err)
 		}
 	}
-	for _, in := range []string{"/0", "/2 x", "/buffer", "/buffer 0", "/buffer a b"} {
+	for _, in := range []string{"/0", "/2 x", "/goto", "/goto 0", "/goto a b"} {
 		if _, err := ParseCommand(in); err == nil || !strings.Contains(err.Error(), "usage") {
 			t.Errorf("%q: %v", in, err)
 		}
@@ -181,7 +181,7 @@ func TestCmdPopupInsert(t *testing.T) {
 	typeKeys(m, "/p")
 	send(m, key(tea.KeyDown))
 	send(m, key(tea.KeyEnter))
-	if v := m.input.Value(); v != "/ping " { // /part, /ping, /peers in table order
+	if v := m.input.Value(); v != "/peers " { // /ping, /peers in table order
 		t.Fatalf("down enter: %q", v)
 	}
 	// an exact command without arguments runs
@@ -313,7 +313,7 @@ func TestCompleteCmdChan(t *testing.T) {
 	tab("hi #ra", "hi #random ")
 	tab("#de", "#demo ")
 	tab("/join #r", "/join #random ")
-	tab("/part ra", "/part #random ")
+	tab("/leave ra", "/leave #random ")
 	tab("/rekey de", "/rekey #demo ")
 	tab("/invite al", "/invite alice ") // nick in the first argument
 	tab("/invite alice #ra", "/invite alice #random ")

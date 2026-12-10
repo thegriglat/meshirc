@@ -9,7 +9,7 @@ import (
 )
 
 // Navigation: Ctrl+X / Alt+A jump to the next buffer with something new,
-// /N and /buffer go to a buffer by number or name, End / Ctrl+End (or a
+// /N and /goto go to a buffer by number or name, End / Ctrl+End (or a
 // click on the badge) return a scrolled-up timeline to the bottom. While
 // the timeline is scrolled up, a badge at its bottom right says how much is
 // below and how many messages arrived since.
@@ -108,7 +108,7 @@ func (m *Model) leaveBottom(b *buffer) {
 	}
 }
 
-// findBuffer resolves a /buffer name: the exact name ("#random", "@id"),
+// findBuffer resolves a /goto name: the exact name ("#random", "@id"),
 // the channel without '#', the sidebar title, then a unique prefix of
 // either; "status" is the status buffer.
 func (m *Model) findBuffer(name string) (int, error) {
@@ -132,7 +132,7 @@ func (m *Model) findBuffer(name string) (int, error) {
 		for _, cand := range []string{n, t, strings.TrimLeft(n, "#@"), strings.TrimLeft(t, "#@")} {
 			if strings.HasPrefix(cand, strings.TrimLeft(q, "#@")) {
 				if found >= 0 && found != i {
-					return -1, fmt.Errorf("/buffer %s: ambiguous", name)
+					return -1, fmt.Errorf("/goto %s: ambiguous", name)
 				}
 				found = i
 			}
@@ -144,7 +144,7 @@ func (m *Model) findBuffer(name string) (int, error) {
 	return found, nil
 }
 
-// executeBuffer runs /N and /buffer.
+// executeBuffer runs /N and /goto.
 func (m *Model) executeBuffer(c Command) tea.Cmd {
 	i := c.Num - 1
 	if c.Target != "" {

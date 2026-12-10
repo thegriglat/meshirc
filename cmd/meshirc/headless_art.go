@@ -84,7 +84,7 @@ func (h *headless) artCmd(ctx context.Context, cmd tui.Command) error {
 		return nil
 	}
 	if h.cur == "" {
-		return fmt.Errorf("no current buffer (use /join or /buffer)")
+		return fmt.Errorf("no current buffer (use /join or /goto)")
 	}
 	block, warn, err := tui.ArtBlock(dir, strings.ToLower(name), h.c.Nick(), strings.Fields(rest))
 	if err != nil {

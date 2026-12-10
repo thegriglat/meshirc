@@ -173,7 +173,7 @@ func TestQueryAndClose(t *testing.T) {
 
 	// channels and status are not closed
 	enter(m, "/close")
-	if s := bufText(m, m.current()); !strings.Contains(s, "use /part #demo") {
+	if s := bufText(m, m.current()); !strings.Contains(s, "use /leave #demo") {
 		t.Fatalf("channel close:\n%s", s)
 	}
 	enter(m, "/close status")

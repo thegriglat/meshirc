@@ -40,7 +40,7 @@ func (h *headless) topicCmd(ctx context.Context, cmd tui.Command) error {
 			return fmt.Errorf("/close in headless mode closes only the current buffer")
 		}
 		if strings.HasPrefix(h.cur, "#") {
-			return fmt.Errorf("use /part %s to leave the channel", h.cur)
+			return fmt.Errorf("use /leave %s to leave the channel", h.cur)
 		}
 		h.setBuffer("")
 	}

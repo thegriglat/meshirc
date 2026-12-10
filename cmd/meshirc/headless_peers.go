@@ -54,7 +54,7 @@ func (h *headless) execPeers(cmd tui.Command) (ok bool, err error) {
 			buf = h.cur
 		}
 		if buf == "" {
-			return true, errors.New("no current buffer (use /buffer or name one)")
+			return true, errors.New("no current buffer (use /goto or name one)")
 		}
 		if cmd.Text != "" {
 			canon, err := c.SetNotifyLevel(buf, chat.NotifyLevel(cmd.Text))
