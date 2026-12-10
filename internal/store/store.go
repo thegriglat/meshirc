@@ -92,6 +92,36 @@ CREATE TABLE peer_age (
 DROP INDEX messages_buffer_ts;
 CREATE INDEX messages_buffer_order ON messages(buffer, clock, ts, id);
 `,
+	// 4: tombstones (mlog drops) and key epochs. Existing channels stay at
+	// epoch 0, whose key is channels.secret; nothing to convert.
+	`
+CREATE TABLE log_drops (
+	log_id TEXT NOT NULL,
+	target TEXT NOT NULL,
+	author TEXT NOT NULL,
+	PRIMARY KEY (log_id, target, author)
+) WITHOUT ROWID;
+CREATE TABLE epoch_keys (
+	log_id      TEXT NOT NULL,
+	epoch       INTEGER NOT NULL,
+	secret      TEXT NOT NULL,
+	rekey_clock INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (log_id, epoch, secret)
+) WITHOUT ROWID;
+CREATE TABLE epoch_members (
+	log_id  TEXT NOT NULL,
+	epoch   INTEGER NOT NULL,
+	peer_id TEXT NOT NULL,
+	PRIMARY KEY (log_id, epoch, peer_id)
+) WITHOUT ROWID;
+CREATE TABLE undecrypted (
+	log_id TEXT NOT NULL,
+	cid    TEXT NOT NULL,
+	epoch  INTEGER NOT NULL,
+	PRIMARY KEY (log_id, cid)
+) WITHOUT ROWID;
+CREATE INDEX undecrypted_epoch ON undecrypted(log_id, epoch);
+`,
 }
 
 // Store is safe for concurrent use.

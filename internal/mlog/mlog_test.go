@@ -37,7 +37,7 @@ func newKey(t *testing.T) crypto.PrivKey {
 
 func newNode(t *testing.T, logID string) *node {
 	t.Helper()
-	n := &node{bs: NewMemBlockStore(), st: NewMemState(), key: newKey(t)}
+	n := &node{bs: track(NewMemBlockStore()), st: NewMemState(), key: newKey(t)}
 	l, err := Open(logID, n.bs, n.st, n.key)
 	if err != nil {
 		t.Fatal(err)
@@ -133,7 +133,7 @@ func TestAppendChain(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !d.CID.Equals(e.CID) || d.Clock != e.Clock || string(d.Body) != string(e.Body) || d.Author != e.Author || d.LogID != testLog {
+		if !d.CID.Equals(e.CID) || d.Clock != e.Clock || !d.Payload.Equals(e.Payload) || d.Body != nil || !d.Payload.Equals(blockCID(e.Body)) || d.Author != e.Author || d.LogID != testLog {
 			t.Fatalf("decode mismatch: %+v vs %+v", d, e)
 		}
 		if e.CID.Prefix().Codec != cid.Raw || e.CID.Version() != 1 {
@@ -165,10 +165,10 @@ func TestWireFormat(t *testing.T) {
 	if err := json.Unmarshal(raws[1], &m); err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.HasPrefix(raws[1], []byte(`{"v":1,"log":"`+testLog+`","prev":["`)) {
+	if !bytes.HasPrefix(raws[1], []byte(`{"v":2,"log":"`+testLog+`","prev":["`)) {
 		t.Fatalf("unexpected field order: %s", raws[1])
 	}
-	if m["body"] != "bXNnIDI=" || m["author"] != es[1].Author.String() {
+	if m["payload"] != es[1].Payload.String() || m["epoch"] != 0.0 || len(m["drop"].([]any)) != 0 || m["author"] != es[1].Author.String() {
 		t.Fatalf("unexpected wire: %s", raws[1])
 	}
 	if !bytes.Contains(raws[0], []byte(`"prev":[]`)) {
@@ -181,7 +181,7 @@ func TestTwoWritersConvergeAndMerge(t *testing.T) {
 	a := newNode(t, testLog)
 	b := newNode(t, testLog)
 	e1, raw1 := a.append(t, "root")
-	if got, err := b.log.Ingest(ctx, raw1); err != nil || len(got) != 1 {
+	if got, err := b.log.Ingest(ctx, raw1, pl(raw1)); err != nil || len(got) != 1 {
 		t.Fatalf("ingest root: %v %v", got, err)
 	}
 
@@ -206,8 +206,8 @@ func TestTwoWritersConvergeAndMerge(t *testing.T) {
 	wg.Add(2)
 	var gotA, gotB []*Entry
 	var errA, errB error
-	go func() { defer wg.Done(); gotA, errA = a.log.Ingest(ctx, rawB) }()
-	go func() { defer wg.Done(); gotB, errB = b.log.Ingest(ctx, rawA) }()
+	go func() { defer wg.Done(); gotA, errA = a.log.Ingest(ctx, rawB, pl(rawB)) }()
+	go func() { defer wg.Done(); gotB, errB = b.log.Ingest(ctx, rawA, pl(rawA)) }()
 	wg.Wait()
 	if errA != nil || errB != nil || len(gotA) != 1 || len(gotB) != 1 {
 		t.Fatalf("exchange: %v %v %v %v", gotA, errA, gotB, errB)
@@ -224,7 +224,7 @@ func TestTwoWritersConvergeAndMerge(t *testing.T) {
 		t.Fatalf("merge entry: clock %d prev %v", m.Clock, m.Prev)
 	}
 	wantHeads(t, a.log, m.CID)
-	got, err := b.log.Ingest(ctx, rawM)
+	got, err := b.log.Ingest(ctx, rawM, pl(rawM))
 	if err != nil || len(got) != 1 {
 		t.Fatalf("ingest merge: %v %v", got, err)
 	}
@@ -239,7 +239,7 @@ func TestSortedOrderAcrossWriters(t *testing.T) {
 	writers := []*node{newNode(t, testLog), newNode(t, testLog), newNode(t, testLog)}
 	_, raw0 := writers[0].append(t, "root")
 	for _, w := range writers[1:] {
-		if _, err := w.log.Ingest(ctx, raw0); err != nil {
+		if _, err := w.log.Ingest(ctx, raw0, pl(raw0)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -282,7 +282,7 @@ func TestIngestFetchesRemoteParent(t *testing.T) {
 		calls.Add(1)
 		return a.bs.Get(ctx, c)
 	}
-	got, err := b.log.Ingest(ctx, raws[2])
+	got, err := b.log.Ingest(ctx, raws[2], pl(raws[2]))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -290,8 +290,8 @@ func TestIngestFetchesRemoteParent(t *testing.T) {
 		t.Fatalf("got %v", cidsOf(got))
 	}
 	assertSorted(t, got)
-	if calls.Load() != 2 {
-		t.Fatalf("remote calls = %d, want 2", calls.Load())
+	if calls.Load() != 4 { // 2 entries + 2 payloads (the ingested payload came along)
+		t.Fatalf("remote calls = %d, want 4", calls.Load())
 	}
 	wantHeads(t, b.log, es[2].CID)
 }
@@ -309,10 +309,10 @@ func TestOutOfOrderIngestConverges(t *testing.T) {
 		eb, rb := b.append(t, fmt.Sprint("b", round))
 		add(ea, ra)
 		add(eb, rb)
-		if _, err := a.log.Ingest(ctx, rb); err != nil {
+		if _, err := a.log.Ingest(ctx, rb, pl(rb)); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := b.log.Ingest(ctx, ra); err != nil {
+		if _, err := b.log.Ingest(ctx, ra, pl(ra)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -325,7 +325,7 @@ func TestOutOfOrderIngestConverges(t *testing.T) {
 		perm := rng.Perm(len(all))
 		var learned []*Entry
 		for _, i := range perm {
-			got, _ := r.log.Ingest(ctx, all[i]) // missing parents -> error, entry kept
+			got, _ := r.log.Ingest(ctx, all[i], pl(all[i])) // missing parents -> error, entry kept
 			learned = append(learned, got...)
 			// Invariant: no head is a prev of a known entry.
 			for _, h := range r.log.Heads() {
@@ -352,17 +352,17 @@ func TestLateParentOfNonHead(t *testing.T) {
 	ctx := context.Background()
 	_, es, raws := chain(t, 3)
 	r := newNode(t, testLog)
-	if _, err := r.log.Ingest(ctx, raws[2]); err == nil {
+	if _, err := r.log.Ingest(ctx, raws[2], pl(raws[2])); err == nil {
 		t.Fatal("expected fetch error for missing parent")
 	}
 	own, _ := r.append(t, "own") // e3 is no longer a head
 	wantHeads(t, r.log, own.CID)
-	got, _ := r.log.Ingest(ctx, raws[1]) // parent of e3, arrives late
+	got, _ := r.log.Ingest(ctx, raws[1], pl(raws[1])) // parent of e3, arrives late
 	if len(got) != 1 {
 		t.Fatalf("got %d", len(got))
 	}
 	wantHeads(t, r.log, own.CID)
-	if _, err := r.log.Ingest(ctx, raws[0]); err != nil {
+	if _, err := r.log.Ingest(ctx, raws[0], pl(raws[0])); err != nil {
 		t.Fatal(err)
 	}
 	wantHeads(t, r.log, own.CID)
@@ -395,7 +395,8 @@ func TestTamperedRejected(t *testing.T) {
 	other := newKey(t)
 
 	cases := map[string][]byte{
-		"body": reencode(t, raws[1], func(m map[string]any) { m["body"] = "dGFtcGVyZWQ=" }),
+		"payload": reencode(t, raws[1], func(m map[string]any) { m["payload"] = blockCID([]byte("tampered")).String() }),
+		"epoch":   reencode(t, raws[1], func(m map[string]any) { m["epoch"] = 3 }),
 		"sig": reencode(t, raws[1], func(m map[string]any) {
 			s := []byte(m["sig"].(string))
 			if s[0] == 'A' {
@@ -415,7 +416,7 @@ func TestTamperedRejected(t *testing.T) {
 			return out
 		}(),
 		"non-canonical": append([]byte(" "), raws[1]...),
-		"version":       bytes.Replace(raws[1], []byte(`{"v":1,`), []byte(`{"v":2,`), 1),
+		"version":       bytes.Replace(raws[1], []byte(`{"v":2,`), []byte(`{"v":3,`), 1),
 		"garbage":       []byte("not json"),
 	}
 	for name, raw := range cases {
@@ -424,10 +425,10 @@ func TestTamperedRejected(t *testing.T) {
 				t.Fatal("Decode accepted tampered entry")
 			}
 			r := newNode(t, testLog)
-			if _, err := r.log.Ingest(ctx, raws[0]); err != nil {
+			if _, err := r.log.Ingest(ctx, raws[0], pl(raws[0])); err != nil {
 				t.Fatal(err)
 			}
-			got, _ := r.log.Ingest(ctx, raw)
+			got, _ := r.log.Ingest(ctx, raw, pl(raw))
 			if len(got) != 0 {
 				t.Fatalf("ingested tampered entry")
 			}
@@ -444,7 +445,7 @@ func TestOtherLogRejected(t *testing.T) {
 		t.Fatalf("Decode is log-agnostic: %v", err)
 	}
 	r := newNode(t, testLog)
-	got, _ := r.log.Ingest(ctx, rawF)
+	got, _ := r.log.Ingest(ctx, rawF, pl(rawF))
 	if len(got) != 0 || len(r.log.Heads()) != 0 || r.st.KnownCount(testLog) != 0 {
 		t.Fatal("foreign entry accepted")
 	}
@@ -460,7 +461,7 @@ func TestOtherLogRejected(t *testing.T) {
 		fetched = append(fetched, c.String())
 		return foreign.bs.Get(ctx, c)
 	}
-	got, err := r.log.Ingest(ctx, rawC)
+	got, err := r.log.Ingest(ctx, rawC, pl(rawC))
 	if err != nil || len(got) != 1 || !got[0].CID.Equals(child.CID) {
 		t.Fatalf("got %v %v", got, err)
 	}
@@ -473,7 +474,7 @@ func TestOtherLogRejected(t *testing.T) {
 func TestOversizedRejected(t *testing.T) {
 	ctx := context.Background()
 	w := newNode(t, testLog)
-	if _, _, err := w.log.Append(ctx, make([]byte, MaxEntrySize)); err == nil {
+	if _, _, err := w.log.Append(ctx, make([]byte, MaxEntrySize+1)); err == nil {
 		t.Fatal("oversized append accepted")
 	}
 	if len(w.log.Heads()) != 0 {
@@ -483,7 +484,7 @@ func TestOversizedRejected(t *testing.T) {
 	if _, err := Decode(big); err == nil {
 		t.Fatal("oversized decode accepted")
 	}
-	if got, err := w.log.Ingest(ctx, big); err == nil || len(got) != 0 {
+	if got, err := w.log.Ingest(ctx, big, pl(big)); err == nil || len(got) != 0 {
 		t.Fatal("oversized ingest accepted")
 	}
 	// Just under the limit works.
@@ -506,7 +507,7 @@ func TestMaxDepthThenFullSync(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !sameCids(cidsOf(got), cidsOf(es[7:])) || calls.Load() != 3 {
+	if !sameCids(cidsOf(got), cidsOf(es[7:])) || calls.Load() != 6 { // 3 entries + 3 payloads
 		t.Fatalf("depth-limited sync got %d entries, %d fetches", len(got), calls.Load())
 	}
 	assertSorted(t, got)
@@ -526,7 +527,7 @@ func TestMaxDepthThenFullSync(t *testing.T) {
 	}
 	assertSorted(t, got)
 	wantHeads(t, r.log, head)
-	if r.st.KnownCount(testLog) != 10 || calls.Load() != 10 {
+	if r.st.KnownCount(testLog) != 10 || calls.Load() != 20 {
 		t.Fatalf("known %d fetches %d", r.st.KnownCount(testLog), calls.Load())
 	}
 }
@@ -590,13 +591,20 @@ func TestCtxCancelledMidWalk(t *testing.T) {
 		}
 		return a.bs.Get(fctx, c)
 	}
+	// The context ends during the walk: payloads are fetched only after it,
+	// so nothing is learned, but the fetched skeletons stay stored.
 	got, err := r.log.Sync(ctx, []cid.Cid{es[4].CID}, 0)
-	if !errors.Is(err, context.Canceled) || len(got) != 2 {
+	if !errors.Is(err, context.Canceled) || len(got) != 0 {
 		t.Fatalf("got %d, err %v", len(got), err)
 	}
-	got, err = r.log.Sync(context.Background(), nil, 0)
-	if err != nil || len(got) != 3 {
-		t.Fatalf("resume got %d, err %v", len(got), err)
+	for _, e := range es[3:] {
+		if ok, _ := r.bs.Has(context.Background(), e.CID); !ok {
+			t.Fatalf("skeleton %s not kept", e.CID)
+		}
+	}
+	got, err = r.log.Sync(context.Background(), []cid.Cid{es[4].CID}, 0)
+	if err != nil || len(got) != 5 {
+		t.Fatalf("retry got %d, err %v", len(got), err)
 	}
 	wantHeads(t, r.log, es[4].CID)
 }
@@ -696,4 +704,36 @@ func TestConcurrentSyncsSameData(t *testing.T) {
 		t.Fatalf("entries delivered %d times in total, want exactly 20", total)
 	}
 	wantHeads(t, r.log, es[19].CID)
+}
+
+// Writers' block stores, so pl can hand a receiver an entry's payload along
+// with its block, like chat does.
+var (
+	storesMu sync.Mutex
+	stores   []*MemBlockStore
+)
+
+func track(bs *MemBlockStore) *MemBlockStore {
+	storesMu.Lock()
+	defer storesMu.Unlock()
+	stores = append(stores, bs)
+	return bs
+}
+
+// pl returns the payload of the entry block raw from any tracked store
+// (nil if raw is not an entry with a payload or nobody has it).
+func pl(raw []byte) []byte {
+	e, err := Decode(raw)
+	if err != nil || !e.Payload.Defined() {
+		return nil
+	}
+	storesMu.Lock()
+	defer storesMu.Unlock()
+	for _, bs := range stores {
+		if ok, _ := bs.Has(context.Background(), e.Payload); ok {
+			b, _ := bs.Get(context.Background(), e.Payload)
+			return b
+		}
+	}
+	return nil
 }

@@ -3,7 +3,20 @@
 //
 // Each channel has one log. An entry points at the heads its author knew
 // (Prev), carries a Lamport clock, an opaque body (already encrypted by the
-// caller) and the author's signature. Entries are never edited or deleted.
+// caller, stored as a separate payload block), an opaque epoch number and
+// the author's signature. Entries are never edited.
+//
+// Payloads and tombstones: the entry block (the "skeleton") holds only the
+// CID of its payload, so a payload can be retracted without breaking the
+// DAG. An entry may list in Drop earlier entries of the same author whose
+// payloads it retracts (a tombstone); drops naming other authors' entries
+// have no effect. A retracted payload is never fetched, is deleted from the
+// local BlockStore (so it is no longer served to peers) and its entry is
+// returned with Dropped set and no Body. The skeleton stays, so syncing
+// walks through it as before. A tombstone that arrives before its target
+// works too: drops are persisted in State and checked when the target is
+// learned, and Sync fetches payloads only after the whole walk, so a
+// tombstone found anywhere in the same walk applies.
 //
 // Syncing: whoever learns a new head CID walks Prev links, fetching missing
 // blocks through the BlockStore (which may hit the network via bitswap),
@@ -26,6 +39,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"sync"
 
@@ -41,6 +55,8 @@ type BlockStore interface {
 	Put(ctx context.Context, data []byte) (cid.Cid, error)
 	Get(ctx context.Context, c cid.Cid) ([]byte, error)
 	Has(ctx context.Context, c cid.Cid) (bool, error)
+	// Delete removes a locally stored block; no error if it is absent.
+	Delete(ctx context.Context, c cid.Cid) error
 }
 
 // State persists per-log bookkeeping: which entries were already processed
@@ -52,11 +68,19 @@ type BlockStore interface {
 // (yet) known. Log treats such entries as pending and redelivers them (see
 // the package doc). The two calls need not be atomic; MarkKnown must be
 // idempotent.
+//
+// Drops: AddDrop records that author retracted the payload of target (an
+// entry named in the Drop field of one of author's entries). IsDropped
+// reports whether such a record exists for exactly that author, so a drop
+// only takes effect on the dropping author's own entries. AddDrop must be
+// idempotent.
 type State interface {
 	IsKnown(logID string, c cid.Cid) (bool, error)
 	MarkKnown(logID string, c cid.Cid, clock uint64) error
 	Heads(logID string) ([]cid.Cid, error)
 	SetHeads(logID string, heads []cid.Cid) error
+	AddDrop(logID string, target cid.Cid, author peer.ID) error
+	IsDropped(logID string, target cid.Cid, author peer.ID) (bool, error)
 }
 
 // Entry is a decoded, verified log entry.
@@ -66,20 +90,64 @@ type Entry struct {
 	Prev   []cid.Cid
 	Clock  uint64 // 1 + max(clock of Prev), 1 for the first entry
 	Author peer.ID
-	Body   []byte // opaque to mlog
-	Sig    []byte
+	// Epoch is an opaque number chosen by the author (chat: the key epoch
+	// the payload is sealed with). 0 for version 1 entries.
+	Epoch uint64
+	// Payload is the CID of the payload block; cid.Undef if the entry has
+	// no payload or is a version 1 entry (body inline).
+	Payload cid.Cid
+	// Drop lists earlier entries of the same author whose payloads this
+	// entry retracts (a tombstone). Sorted, no duplicates.
+	Drop []cid.Cid
+	// Body is the payload, opaque to mlog. Entries returned by Sync,
+	// Ingest, Append and Get carry it (nil if there is none or it was
+	// dropped); Decode leaves it nil for version 2 entries.
+	Body []byte
+	// Dropped is set when the author retracted the payload: Body is nil
+	// and the payload block is not kept.
+	Dropped bool
+	Sig     []byte
+
+	v int // wire version; 0 means wireVersion
 }
 
-// Wire format: the block bytes are the JSON encoding of
+// Draft describes an entry for AppendDraft.
+type Draft struct {
+	Body  []byte    // payload; empty = none
+	Epoch uint64    // see Entry.Epoch
+	Drop  []cid.Cid // own earlier entries to retract, see Entry.Drop
+}
+
+// Wire format (version 2, written by Append): the block bytes are the JSON
+// encoding of
 //
-//	{"v":1,"log":<logID>,"prev":[<cid strings, sorted>],"clock":N,
-//	 "author":<peer ID string>,"body":<base64 std>,"sig":<base64 std>}
+//	{"v":2,"log":<logID>,"prev":[<cid strings, sorted>],"clock":N,
+//	 "author":<peer ID string>,"epoch":N,"payload":<cid string or "">,
+//	 "drop":[<cid strings, sorted>],"sig":<base64 std>}
+//
+// The payload is a separate raw block (CIDv1, raw codec, sha2-256) of at most
+// MaxEntrySize bytes. Payload blocks are content-addressed, so identical
+// payloads are one block: callers must make payloads unique (sealed bodies
+// with random nonces are) or a drop also hides the twins.
+//
+// Version 1 entries (written by earlier builds) are still accepted:
+//
+//	{"v":1,"log":…,"prev":[…],"clock":N,"author":…,"body":<base64 std>,"sig":…}
+//
+// Their body is inline and cannot be deleted from the block; a drop still
+// hides it (Dropped, no Body).
 //
 // The signature covers the same JSON with "sig" set to "". Verification uses
 // the public key extracted from the author peer ID (Ed25519 IDs embed it).
 // Entries whose log field differs from the Log's ID are rejected.
 // MaxEntrySize = 256 KiB; larger blocks are rejected.
 const MaxEntrySize = 256 << 10
+
+// MaxDrop bounds the number of entries one entry may drop.
+const MaxDrop = 16
+
+// wireVersion is the version Append writes.
+const wireVersion = 2
 
 // Log is one channel's log. Safe for concurrent use.
 //
@@ -186,11 +254,46 @@ func (l *Log) headClock(ctx context.Context, c cid.Cid) (uint64, error) {
 // returns an error), the entry is returned by the next Sync/Ingest like a
 // remote one.
 func (l *Log) Append(ctx context.Context, body []byte) (*Entry, []byte, error) {
+	return l.AppendDraft(ctx, Draft{Body: body})
+}
+
+// AppendDraft is Append with an epoch and drops. The payload block (d.Body)
+// is stored too; the returned raw block is the entry skeleton only, the
+// payload to send along is e.Body. Dropped entries (which must be own
+// entries to have any effect) have their payloads deleted locally.
+func (l *Log) AppendDraft(ctx context.Context, d Draft) (*Entry, []byte, error) {
+	if len(d.Body) > MaxEntrySize {
+		return nil, nil, fmt.Errorf("mlog: payload too large (%d > %d bytes)", len(d.Body), MaxEntrySize)
+	}
+	drop := sortCids(d.Drop)
+	drop = slices.CompactFunc(drop, func(a, b cid.Cid) bool { return a.Equals(b) })
+	if len(drop) > MaxDrop {
+		return nil, nil, fmt.Errorf("mlog: too many drops (%d > %d)", len(drop), MaxDrop)
+	}
+	for _, c := range drop {
+		if !validBlockCID(c) {
+			return nil, nil, fmt.Errorf("mlog: bad drop cid %s", c)
+		}
+	}
 	// Recover pending entries first: an unknown head that becomes our Prev
 	// must be recorded in the frontier so it never turns into a head again.
 	if err := l.ensureFrontier(ctx); err != nil {
 		return nil, nil, err
 	}
+	for _, c := range drop {
+		if err := l.st.AddDrop(l.id, c, l.self); err != nil {
+			return nil, nil, fmt.Errorf("mlog: add drop: %w", err)
+		}
+	}
+	e, raw, err := l.appendLocked(ctx, d.Body, d.Epoch, drop)
+	if err != nil {
+		return nil, nil, err
+	}
+	l.deleteDropped(ctx, []*Entry{e})
+	return e, raw, nil
+}
+
+func (l *Log) appendLocked(ctx context.Context, body []byte, epoch uint64, drop []cid.Cid) (*Entry, []byte, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
@@ -208,7 +311,19 @@ func (l *Log) Append(ctx context.Context, body []byte) (*Entry, []byte, error) {
 		Prev:   sortCids(prev),
 		Clock:  maxClock + 1,
 		Author: l.self,
-		Body:   append([]byte{}, body...),
+		Epoch:  epoch,
+		Drop:   drop,
+	}
+	if len(body) > 0 {
+		e.Body = append([]byte(nil), body...)
+		e.Payload = blockCID(e.Body)
+		pc, err := l.bs.Put(ctx, e.Body)
+		if err != nil {
+			return nil, nil, fmt.Errorf("mlog: put payload: %w", err)
+		}
+		if !pc.Equals(e.Payload) {
+			return nil, nil, fmt.Errorf("mlog: blockstore returned cid %s, want %s", pc, e.Payload)
+		}
 	}
 	unsigned, err := encode(e, nil)
 	if err != nil {
@@ -252,13 +367,14 @@ func (l *Log) Append(ctx context.Context, body []byte) (*Entry, []byte, error) {
 	return e, raw, nil
 }
 
-// Ingest stores a raw block received from a peer and syncs from it
-// (equivalent to Put + Sync([cid])).
+// Ingest stores a raw entry block received from a peer, together with its
+// payload block if given (nil: fetched like any other block), and syncs from
+// it (equivalent to Put + PutPayload + Sync([cid])).
 //
 // Unlike an explicit Sync(…, 0) it does not retry older history holes (see
 // Sync), so a broadcast entry is never delayed by unrelated missing blocks.
 // It does redeliver pending entries (see Sync).
-func (l *Log) Ingest(ctx context.Context, raw []byte) ([]*Entry, error) {
+func (l *Log) Ingest(ctx context.Context, raw, payload []byte) ([]*Entry, error) {
 	if len(raw) > MaxEntrySize {
 		return nil, fmt.Errorf("mlog: entry too large (%d > %d bytes)", len(raw), MaxEntrySize)
 	}
@@ -266,7 +382,76 @@ func (l *Log) Ingest(ctx context.Context, raw []byte) ([]*Entry, error) {
 	if err != nil {
 		return nil, fmt.Errorf("mlog: put: %w", err)
 	}
+	if payload != nil {
+		if e, err := Decode(raw); err == nil {
+			// A bad or unneeded payload is just not stored; the sync
+			// fetches a missing one.
+			_ = l.PutPayload(ctx, e, payload)
+		}
+	}
 	return l.sync(ctx, []cid.Cid{c}, 0, false)
+}
+
+// PutPayload stores the payload block of e received alongside it, unless
+// e is already known (nothing to do) or its payload was retracted (a
+// retracted payload must never be stored again). A payload that does not
+// match e.Payload is rejected.
+func (l *Log) PutPayload(ctx context.Context, e *Entry, payload []byte) error {
+	if !e.Payload.Defined() || len(payload) > MaxEntrySize || !blockCID(payload).Equals(e.Payload) {
+		return errors.New("mlog: payload does not match the entry")
+	}
+	if known, err := l.st.IsKnown(l.id, e.CID); err != nil || known {
+		return err
+	}
+	if dropped, err := l.st.IsDropped(l.id, e.CID, e.Author); err != nil || dropped {
+		return err
+	}
+	if _, err := l.bs.Put(ctx, payload); err != nil {
+		return fmt.Errorf("mlog: put payload: %w", err)
+	}
+	return nil
+}
+
+// Get returns a known entry from local blocks only (never the network),
+// with its payload: Body nil and Dropped set if the payload was retracted.
+// It fails if the entry or a payload that was not retracted is not stored
+// locally.
+func (l *Log) Get(ctx context.Context, c cid.Cid) (*Entry, error) {
+	has, err := l.bs.Has(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	if !has {
+		return nil, fmt.Errorf("%w: %s", ErrNotFound, c)
+	}
+	raw, err := l.bs.Get(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	e, err := Decode(raw)
+	if err != nil {
+		return nil, err
+	}
+	if e.LogID != l.id {
+		return nil, fmt.Errorf("mlog: %s belongs to another log", c)
+	}
+	dropped, err := l.st.IsDropped(l.id, c, e.Author)
+	if err != nil {
+		return nil, err
+	}
+	if dropped {
+		e.Body, e.Dropped = nil, true
+		return e, nil
+	}
+	if e.Payload.Defined() {
+		if has, err := l.bs.Has(ctx, e.Payload); err != nil || !has {
+			return nil, fmt.Errorf("%w: payload of %s", ErrNotFound, c)
+		}
+		if e.Body, err = l.bs.Get(ctx, e.Payload); err != nil {
+			return nil, err
+		}
+	}
+	return e, nil
 }
 
 // Sync fetches and verifies all entries reachable from heads that are not
@@ -289,6 +474,16 @@ func (l *Log) Ingest(ctx context.Context, raw []byte) ([]*Entry, error) {
 // SetHeads and MarkKnown (see the package doc). They are found on the first
 // operation after Open (Append, Sync or Ingest) from locally stored blocks
 // and returned exactly once by the next Sync/Ingest that completes.
+//
+// Payloads: the walk fetches entry skeletons only. Once it is over, the
+// drops of every entry found are recorded (State.AddDrop) and the payloads
+// of the found entries that are not dropped are fetched; an entry whose
+// payload cannot be fetched is not learned (it stays unknown and is found
+// again by a later walk), and the first such error is returned. Payloads of
+// dropped entries are deleted locally, also for targets learned earlier.
+// So a context that ends during the walk leaves nothing learned from that
+// walk (the fetched skeletons stay in the BlockStore and make the retry
+// cheap).
 func (l *Log) Sync(ctx context.Context, heads []cid.Cid, maxDepth int) ([]*Entry, error) {
 	if maxDepth < 0 {
 		maxDepth = 0
@@ -368,12 +563,98 @@ func (l *Log) sync(ctx context.Context, start []cid.Cid, maxDepth int, resume bo
 		}
 	}
 
+	found, payErr := l.loadPayloads(ctx, found)
+	if walkErr == nil {
+		walkErr = payErr
+	}
 	learned, err := l.commit(found, newBad)
 	if err == nil {
 		err = walkErr
 	}
+	l.deleteDropped(ctx, learned)
 	sort.Slice(learned, func(i, j int) bool { return entryLess(learned[i], learned[j]) })
 	return learned, err
+}
+
+// loadPayloads records the drops of found entries and fills in the payloads
+// of the ones not dropped. It returns the entries ready to be learned: those
+// whose payload could not be fetched are left out (first error returned).
+func (l *Log) loadPayloads(ctx context.Context, found []*Entry) ([]*Entry, error) {
+	type key struct {
+		target cid.Cid
+		author peer.ID
+	}
+	drops := map[key]bool{}
+	var firstErr error
+	setErr := func(err error) {
+		if firstErr == nil {
+			firstErr = err
+		}
+	}
+	for _, e := range found {
+		for _, t := range e.Drop {
+			if err := l.st.AddDrop(l.id, t, e.Author); err != nil {
+				setErr(fmt.Errorf("mlog: add drop: %w", err))
+			}
+			drops[key{t, e.Author}] = true
+		}
+	}
+	out := make([]*Entry, 0, len(found))
+	for _, e := range found {
+		dropped := drops[key{e.CID, e.Author}]
+		if !dropped {
+			var err error
+			if dropped, err = l.st.IsDropped(l.id, e.CID, e.Author); err != nil {
+				setErr(fmt.Errorf("mlog: is dropped %s: %w", e.CID, err))
+				continue
+			}
+		}
+		switch {
+		case dropped:
+			e.Body, e.Dropped = nil, true
+			if e.Payload.Defined() {
+				if err := l.bs.Delete(ctx, e.Payload); err != nil {
+					setErr(fmt.Errorf("mlog: delete payload of %s: %w", e.CID, err))
+				}
+			}
+		case e.Payload.Defined():
+			b, err := l.bs.Get(ctx, e.Payload)
+			if err == nil && !blockCID(b).Equals(e.Payload) {
+				err = errors.New("payload does not match its cid")
+			}
+			if err != nil {
+				setErr(fmt.Errorf("mlog: fetch payload of %s: %w", e.CID, err))
+				continue
+			}
+			e.Body = b
+		}
+		out = append(out, e)
+	}
+	return out, firstErr
+}
+
+// deleteDropped deletes the locally stored payloads of the entries that es
+// drop, when the target is stored locally and has the same author (drops of
+// other authors' entries have no effect). Best effort: a payload left over
+// by an error is still never returned (IsDropped is checked on every read).
+func (l *Log) deleteDropped(ctx context.Context, es []*Entry) {
+	for _, d := range es {
+		for _, t := range d.Drop {
+			has, err := l.bs.Has(ctx, t)
+			if err != nil || !has {
+				continue
+			}
+			raw, err := l.bs.Get(ctx, t)
+			if err != nil {
+				continue
+			}
+			e, err := Decode(raw)
+			if err != nil || e.Author != d.Author || !e.Payload.Defined() {
+				continue
+			}
+			_ = l.bs.Delete(ctx, e.Payload)
+		}
+	}
 }
 
 func (l *Log) isBad(c cid.Cid) bool {
@@ -627,8 +908,9 @@ func (l *Log) ensureFrontier(ctx context.Context) error {
 
 // --- wire format ---
 
-// wireEntry fixes the JSON field order; []byte fields encode as base64 std.
-type wireEntry struct {
+// wireEntryV1 fixes the JSON field order of version 1; []byte fields encode
+// as base64 std.
+type wireEntryV1 struct {
 	V      int      `json:"v"`
 	Log    string   `json:"log"`
 	Prev   []string `json:"prev"`
@@ -638,22 +920,53 @@ type wireEntry struct {
 	Sig    []byte   `json:"sig"`
 }
 
+// wireEntry fixes the JSON field order of version 2.
+type wireEntry struct {
+	V       int      `json:"v"`
+	Log     string   `json:"log"`
+	Prev    []string `json:"prev"`
+	Clock   uint64   `json:"clock"`
+	Author  string   `json:"author"`
+	Epoch   uint64   `json:"epoch"`
+	Payload string   `json:"payload"`
+	Drop    []string `json:"drop"`
+	Sig     []byte   `json:"sig"`
+}
+
+func cidStrings(cs []cid.Cid) []string {
+	out := make([]string, len(cs))
+	for i, c := range cs {
+		out[i] = c.String()
+	}
+	sort.Strings(out)
+	return out
+}
+
 // encode returns the canonical block bytes of e with the given signature
 // (nil = the unsigned form that is signed).
 func encode(e *Entry, sig []byte) ([]byte, error) {
-	prev := make([]string, len(e.Prev))
-	for i, p := range e.Prev {
-		prev[i] = p.String()
-	}
-	sort.Strings(prev)
-	body := e.Body
-	if body == nil {
-		body = []byte{}
-	}
 	if sig == nil {
 		sig = []byte{}
 	}
-	w := wireEntry{V: 1, Log: e.LogID, Prev: prev, Clock: e.Clock, Author: e.Author.String(), Body: body, Sig: sig}
+	var w any
+	switch e.v {
+	case 1:
+		body := e.Body
+		if body == nil {
+			body = []byte{}
+		}
+		w = wireEntryV1{V: 1, Log: e.LogID, Prev: cidStrings(e.Prev), Clock: e.Clock,
+			Author: e.Author.String(), Body: body, Sig: sig}
+	case 0, wireVersion:
+		payload := ""
+		if e.Payload.Defined() {
+			payload = e.Payload.String()
+		}
+		w = wireEntry{V: wireVersion, Log: e.LogID, Prev: cidStrings(e.Prev), Clock: e.Clock,
+			Author: e.Author.String(), Epoch: e.Epoch, Payload: payload, Drop: cidStrings(e.Drop), Sig: sig}
+	default:
+		return nil, fmt.Errorf("mlog: unsupported entry version %d", e.v)
+	}
 	b, err := json.Marshal(w)
 	if err != nil {
 		return nil, fmt.Errorf("mlog: encode: %w", err)
@@ -669,7 +982,39 @@ func blockCID(raw []byte) cid.Cid {
 	return cid.NewCidV1(cid.Raw, h)
 }
 
+// validBlockCID reports whether c has the form of the CIDs mlog produces
+// (CIDv1, raw codec, sha2-256). Other forms are refused as payload or drop
+// references: an identity-hash CID, for one, would embed its data and could
+// never be deleted.
+func validBlockCID(c cid.Cid) bool {
+	if !c.Defined() {
+		return false
+	}
+	p := c.Prefix()
+	return p.Version == 1 && p.Codec == cid.Raw && p.MhType == mh.SHA2_256 && p.MhLength == 32
+}
+
+// parseCids decodes a sorted, duplicate-free list of block CIDs.
+func parseCids(strs []string, what string, block bool) ([]cid.Cid, error) {
+	out := make([]cid.Cid, len(strs))
+	for i, s := range strs {
+		c, err := cid.Decode(s)
+		if err != nil {
+			return nil, fmt.Errorf("mlog: bad %s %q: %w", what, s, err)
+		}
+		if block && !validBlockCID(c) {
+			return nil, fmt.Errorf("mlog: bad %s %q: not a raw sha2-256 CIDv1", what, s)
+		}
+		if i > 0 && s <= strs[i-1] {
+			return nil, fmt.Errorf("mlog: %s not sorted or has duplicates", what)
+		}
+		out[i] = c
+	}
+	return out, nil
+}
+
 // Decode parses and verifies a raw entry block without touching any state.
+// For version 2 entries Body is nil (the payload is a separate block).
 //
 // Besides the documented checks it requires the block to be in canonical
 // form (byte-identical to what Append produces), so one signed entry cannot
@@ -678,14 +1023,48 @@ func Decode(raw []byte) (*Entry, error) {
 	if len(raw) > MaxEntrySize {
 		return nil, fmt.Errorf("mlog: entry too large (%d > %d bytes)", len(raw), MaxEntrySize)
 	}
-	var w wireEntry
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&w); err != nil {
+	var hdr struct {
+		V int `json:"v"`
+	}
+	if err := json.Unmarshal(raw, &hdr); err != nil {
 		return nil, fmt.Errorf("mlog: parse entry: %w", err)
 	}
-	if w.V != 1 {
-		return nil, fmt.Errorf("mlog: unsupported entry version %d", w.V)
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	var (
+		w   wireEntry
+		e   = &Entry{v: hdr.V}
+		err error
+	)
+	switch hdr.V {
+	case 1:
+		var w1 wireEntryV1
+		if err := dec.Decode(&w1); err != nil {
+			return nil, fmt.Errorf("mlog: parse entry: %w", err)
+		}
+		w = wireEntry{V: 1, Log: w1.Log, Prev: w1.Prev, Clock: w1.Clock, Author: w1.Author, Sig: w1.Sig}
+		e.Body = w1.Body
+		if e.Body == nil {
+			e.Body = []byte{}
+		}
+	case wireVersion:
+		if err := dec.Decode(&w); err != nil {
+			return nil, fmt.Errorf("mlog: parse entry: %w", err)
+		}
+		if w.Payload != "" {
+			if e.Payload, err = cid.Decode(w.Payload); err != nil || !validBlockCID(e.Payload) {
+				return nil, fmt.Errorf("mlog: bad payload cid %q", w.Payload)
+			}
+		}
+		if len(w.Drop) > MaxDrop {
+			return nil, fmt.Errorf("mlog: too many drops (%d > %d)", len(w.Drop), MaxDrop)
+		}
+		if e.Drop, err = parseCids(w.Drop, "drop", true); err != nil {
+			return nil, err
+		}
+		e.Epoch = w.Epoch
+	default:
+		return nil, fmt.Errorf("mlog: unsupported entry version %d", hdr.V)
 	}
 	if w.Clock < 1 {
 		return nil, errors.New("mlog: entry clock must be >= 1")
@@ -701,30 +1080,14 @@ func Decode(raw []byte) (*Entry, error) {
 	if err != nil {
 		return nil, fmt.Errorf("mlog: author key: %w", err)
 	}
-	prev := make([]cid.Cid, len(w.Prev))
-	for i, s := range w.Prev {
-		c, err := cid.Decode(s)
-		if err != nil {
-			return nil, fmt.Errorf("mlog: bad prev %q: %w", s, err)
-		}
-		if i > 0 && s <= w.Prev[i-1] {
-			return nil, errors.New("mlog: prev not sorted or has duplicates")
-		}
-		prev[i] = c
+	if e.Prev, err = parseCids(w.Prev, "prev", false); err != nil {
+		return nil, err
 	}
-	body := w.Body
-	if body == nil {
-		body = []byte{}
-	}
-	e := &Entry{
-		CID:    blockCID(raw),
-		LogID:  w.Log,
-		Prev:   prev,
-		Clock:  w.Clock,
-		Author: author,
-		Body:   body,
-		Sig:    w.Sig,
-	}
+	e.CID = blockCID(raw)
+	e.LogID = w.Log
+	e.Clock = w.Clock
+	e.Author = author
+	e.Sig = w.Sig
 	canon, err := encode(e, w.Sig)
 	if err != nil {
 		return nil, err
