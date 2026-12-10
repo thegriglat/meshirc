@@ -121,9 +121,10 @@ type Client struct {
 	nicks    map[string]string   // peer ID → last known nick
 	dmOpened map[string]bool     // DM buffers announced with EvDMOpened
 
-	fetchMu  sync.Mutex
-	fetching map[string]bool // auto-fetch in flight by CID
-	fetchSem chan struct{}
+	fetchMu      sync.Mutex
+	fetching     map[string]bool // auto-fetch in flight by CID
+	droppedFiles map[string]bool // files retracted this session (see dropFile)
+	fetchSem     chan struct{}
 }
 
 // New creates a Client, re-joins the persisted channels and starts the

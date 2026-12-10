@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"unicode"
 )
@@ -34,6 +35,8 @@ const (
 	CmdQuit
 	CmdClear
 	CmdAccept // Channel ("" = newest pending invite, current buffer first)
+	CmdDelete // N: delete the N-th last own message of the current buffer (1 = last)
+	CmdRekey  // Channel ("" = current buffer), Nicks: members to exclude
 )
 
 // Command is the result of parsing one input line. Only the fields relevant
@@ -49,6 +52,8 @@ type Command struct {
 	Path    string
 	CID     string
 	Dir     string
+	N       int
+	Nicks   []string
 }
 
 // LinkScheme is the prefix of invite links accepted by /join.
@@ -73,6 +78,8 @@ var helpLines = []string{
 	"  /id                     show your ID card (for others' /invite)",
 	"  /link [#chan]           show the channel invite link",
 	"  /accept [#chan]         accept the newest invite (or the one to #chan)",
+	"  /delete [n]             delete your last (or n-th last) message here",
+	"  /rekey [#chan] [nick…]  new channel key; the listed members are left out",
 	"  /share path             share a file to the current channel",
 	"  /get <cid|prefix> [dir] download a shared file",
 	"  /who [#chan]  /peers  /clear  /help  /quit",
@@ -198,6 +205,33 @@ func ParseCommand(line string) (Command, error) {
 			dir = expandHome(dir)
 		}
 		return Command{Kind: CmdGet, CID: cid, Dir: dir}, nil
+
+	case "delete", "del":
+		c := Command{Kind: CmdDelete, N: 1}
+		switch len(args) {
+		case 0:
+		case 1:
+			n, err := strconv.Atoi(args[0])
+			if err != nil || n < 1 {
+				return Command{}, usage("/delete [n]  (n ≥ 1: n-th last own message)")
+			}
+			c.N = n
+		default:
+			return Command{}, usage("/delete [n]")
+		}
+		return c, nil
+
+	case "rekey":
+		c := Command{Kind: CmdRekey}
+		if len(args) > 0 && strings.HasPrefix(args[0], "#") {
+			ch, err := NormalizeChannel(args[0])
+			if err != nil {
+				return Command{}, err
+			}
+			c.Channel, args = ch, args[1:]
+		}
+		c.Nicks = args
+		return c, nil
 
 	case "id":
 		if len(args) != 0 {

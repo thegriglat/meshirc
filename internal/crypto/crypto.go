@@ -247,3 +247,16 @@ func NewEncryptReader(key [KeySize]byte, src io.Reader) (io.Reader, error) {
 func NewDecryptReader(key [KeySize]byte, src io.Reader) (io.Reader, error) {
 	return age.Decrypt(src, PSKIdentity{Key: key})
 }
+
+// NewDecryptReaderKeys is NewDecryptReader trying each key in turn (a key
+// epoch may have several keys after concurrent rekeys).
+func NewDecryptReaderKeys(keys [][KeySize]byte, src io.Reader) (io.Reader, error) {
+	if len(keys) == 0 {
+		return nil, errors.New("crypto: no file key")
+	}
+	ids := make([]age.Identity, len(keys))
+	for i, k := range keys {
+		ids[i] = PSKIdentity{Key: k}
+	}
+	return age.Decrypt(src, ids...)
+}

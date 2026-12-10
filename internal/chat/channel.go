@@ -18,6 +18,7 @@ import (
 	"github.com/thegriglat/meshirc/internal/mlog"
 	"github.com/thegriglat/meshirc/internal/model"
 	"github.com/thegriglat/meshirc/internal/node"
+	"github.com/thegriglat/meshirc/internal/store"
 )
 
 // Topic envelope types.
@@ -38,10 +39,13 @@ const (
 )
 
 // envelope is the JSON message published on a channel topic:
-// {"t":"entry","b":"<base64 raw entry block>"} or {"t":"heads","h":[cids]}.
+// {"t":"entry","b":"<base64 raw entry block>","p":"<base64 payload block>"}
+// or {"t":"heads","h":[cids]}. p is the entry's payload (absent for
+// tombstones), sent along so receivers need no bitswap round-trip.
 type envelope struct {
 	T string   `json:"t"`
 	B []byte   `json:"b,omitempty"`
+	P []byte   `json:"p,omitempty"`
 	H []string `json:"h,omitempty"`
 }
 
@@ -63,6 +67,13 @@ type channel struct {
 	syncMu      sync.Mutex
 	syncRunning bool
 	pending     map[cid.Cid]struct{}
+
+	// Key epochs (epochs.go). keyMu also serialises "remember an entry of
+	// an unknown epoch" with "learn that epoch's key".
+	keyMu    sync.Mutex
+	epochs   map[uint64][]epochKey // epoch → keys sorted by secret; 0 = channel secret
+	maxEpoch uint64
+	lockout  uint64 // newest epoch announced without a key for us (0 = none)
 }
 
 // normalizeChannel adds a missing '#' and validates the name.
@@ -125,6 +136,10 @@ func (c *Client) join(ctx context.Context, name, secret string, joinedAt time.Ti
 	ch := &channel{
 		c: c, name: name, secret: secret, keys: ck, log: l, joinedAt: joinedAt,
 		ctx: ctx2, cancel: cancel, pending: map[cid.Cid]struct{}{},
+	}
+	if err := ch.loadKeys(); err != nil {
+		cancel()
+		return fmt.Errorf("load keys of %s: %w", name, err)
 	}
 
 	// Insert under c.mu, joining the topic there too so that two concurrent
@@ -203,13 +218,29 @@ func (c *Client) Channels() []model.Channel {
 	return out
 }
 
-// InviteLink implements Backend: a plain (k=) link with the own peer ID.
+// InviteLink implements Backend: a plain (k=) link with the own peer ID and,
+// after a rekey, the current key epoch (n=, x=).
 func (c *Client) InviteLink(channel string) (string, error) {
 	ch := c.channel(channel)
 	if ch == nil {
 		return "", fmt.Errorf("not in %s", channel)
 	}
-	return invite.Invite{Channel: ch.name, Secret: ch.secret, Inviter: c.selfStr}.String(), nil
+	return ch.plainInvite().String(), nil
+}
+
+// plainInvite is the k= invite of the channel at its current key epoch.
+func (ch *channel) plainInvite() invite.Invite {
+	inv := invite.Invite{Channel: ch.name, Secret: ch.secret, Inviter: ch.c.selfStr}
+	if cur := ch.current(); cur.epoch > 0 {
+		inv.Epoch, inv.EpochKey = cur.epoch, cur.secret
+	}
+	return inv
+}
+
+// joinSecret is what an addressed invite seals (see invite.JoinSecret).
+func (ch *channel) joinSecret() string {
+	cur := ch.current()
+	return invite.JoinSecret(ch.secret, cur.epoch, cur.secret)
 }
 
 // Create implements Backend.
@@ -237,11 +268,27 @@ func (c *Client) JoinLink(ctx context.Context, link string) error {
 	if err != nil {
 		return err
 	}
-	secret := inv.Secret
+	secret, epoch, epochKey := inv.Secret, inv.Epoch, inv.EpochKey
 	if inv.Sealed != "" {
-		secret, err = c.keys.OpenSecret(inv.Sealed)
+		opened, err := c.keys.OpenSecret(inv.Sealed)
 		if err != nil {
 			return errors.New("this invite is addressed to someone else")
+		}
+		if secret, epoch, epochKey, err = invite.ParseJoinSecret(opened); err != nil {
+			return err
+		}
+	}
+	if epoch > maxEpoch {
+		return errors.New("invite: bad key epoch")
+	}
+	if epoch > 0 {
+		// Store the current epoch key before joining, so entries of that
+		// epoch can be read as soon as the channel runs.
+		ek := store.EpochKey{Epoch: epoch, Secret: epochKey}
+		if ch := c.channel(inv.Channel); ch != nil && ch.secret == secret {
+			ch.learnKey(ek, nil)
+		} else if _, err := c.st.AddEpochKey(crypto.DeriveChannelKeys(inv.Channel, secret).Topic, ek); err != nil {
+			return err
 		}
 	}
 	if err := c.Join(ctx, inv.Channel, secret); err != nil {
@@ -344,7 +391,7 @@ func (ch *channel) handle(m node.TopicMsg) {
 	}
 	switch env.T {
 	case envEntry:
-		ch.ingest(env.B)
+		ch.ingest(env.B, env.P)
 	case envHeads:
 		var heads []cid.Cid
 		for _, s := range env.H {
@@ -364,12 +411,16 @@ func (ch *channel) handle(m node.TopicMsg) {
 // ingest stores a broadcast entry block and syncs from it. It is
 // log.Ingest with the walk bounded by HistoryDepth, so a fresh joiner does
 // not pull the whole history just because a live message arrived.
-func (ch *channel) ingest(raw []byte) {
+func (ch *channel) ingest(raw, payload []byte) {
 	if len(raw) == 0 || len(raw) > mlog.MaxEntrySize {
 		return
 	}
-	if _, err := mlog.Decode(raw); err != nil {
+	e, err := mlog.Decode(raw)
+	if err != nil {
 		return // not a valid entry: do not even store it
+	}
+	if known, err := ch.c.st.IsKnown(ch.log.ID(), e.CID); err != nil || known {
+		return // nothing new (and a retracted payload must not come back)
 	}
 	ctx, cancel := context.WithTimeout(ch.ctx, ingestTimeout)
 	defer cancel()
@@ -377,6 +428,9 @@ func (ch *channel) ingest(raw []byte) {
 	if err != nil {
 		ch.c.logf("chat: %s: put entry: %v", ch.name, err)
 		return
+	}
+	if len(payload) > 0 {
+		_ = ch.log.PutPayload(ctx, e, payload) // a bad one is fetched instead
 	}
 	entries, err := ch.log.Sync(ctx, []cid.Cid{c}, HistoryDepth)
 	if err != nil && ch.ctx.Err() == nil {
@@ -427,85 +481,142 @@ func (ch *channel) syncWorker() {
 	}
 }
 
-// process decrypts new log entries, caches them and emits EvMessage for
-// the ones not seen before. Entries that do not decrypt are skipped.
+// process handles new log entries: tombstones, rekeys and messages, which
+// are decrypted, cached and emitted as EvMessage if not seen before.
+// Entries that do not decrypt are skipped (those of a newer, unknown key
+// epoch are remembered and handled once its key arrives, see learnKey).
 func (ch *channel) process(entries []*mlog.Entry) {
-	c := ch.c
-	for _, e := range entries {
-		pt, err := crypto.Open(ch.keys.MsgKey, e.Body, []byte(ch.keys.Topic))
-		if err != nil {
-			continue
-		}
-		var b model.Body
-		if err := json.Unmarshal(pt, &b); err != nil {
-			continue
-		}
-		switch b.Kind {
-		case model.KindText, model.KindAction:
-			b.File = nil
-		case model.KindFile:
-			if b.File == nil || b.File.CID == "" {
-				continue
-			}
-			if _, err := cid.Decode(b.File.CID); err != nil {
-				continue
-			}
-		default:
-			continue
-		}
-		author := e.Author.String()
-		msg := model.Message{
-			ID:     e.CID.String(),
-			Buffer: ch.name,
-			Author: author,
-			Nick:   cleanNick(b.Nick),
-			Kind:   b.Kind,
-			Text:   b.Text,
-			File:   b.File,
-			TS:     b.TS,
-			Clock:  e.Clock,
-			Mine:   author == c.selfStr,
-		}
-		if msg.TS.IsZero() {
-			msg.TS = time.Now().UTC()
-		}
-		inserted, err := c.st.AddMessage(msg)
-		if err != nil {
-			c.logf("chat: %s: store message: %v", ch.name, err)
-			continue
-		}
-		c.seen(author, msg.Nick, b.Age, msg.TS)
-		if !inserted || ch.ctx.Err() != nil {
-			continue
-		}
-		m := msg
-		c.emit(Event{Type: EvMessage, Buffer: ch.name, Msg: &m})
-		if msg.Kind == model.KindFile && !msg.Mine {
-			c.autoFetch(ch, *msg.File)
-		}
+	queue := entries
+	for len(queue) > 0 && ch.ctx.Err() == nil {
+		e := queue[0]
+		queue = queue[1:]
+		queue = append(queue, ch.handleEntry(e)...)
 	}
 }
 
-// send seals body, appends it to the log, caches and emits it, then
-// broadcasts the entry.
+// handleEntry handles one entry and returns entries that became readable.
+func (ch *channel) handleEntry(e *mlog.Entry) []*mlog.Entry {
+	author := e.Author.String()
+	for _, t := range e.Drop {
+		ch.applyTombstone(t.String(), author)
+	}
+	if e.Dropped || len(e.Body) == 0 {
+		return nil
+	}
+	b, ok := ch.open(e)
+	if !ok {
+		return nil
+	}
+	if !ch.mayWrite(e, author) {
+		ch.c.logf("chat: %s: dropped entry %s of epoch %d from %s, who is not a member of a newer epoch",
+			ch.name, e.CID, e.Epoch, author)
+		return nil
+	}
+	switch b.Kind {
+	case model.KindText, model.KindAction:
+		b.File, b.Rekey = nil, nil
+	case model.KindFile:
+		if b.File == nil || b.File.CID == "" {
+			return nil
+		}
+		if _, err := cid.Decode(b.File.CID); err != nil {
+			return nil
+		}
+		b.Rekey = nil
+	case model.KindRekey:
+		return ch.handleRekey(e, b)
+	default:
+		return nil
+	}
+	if err := ch.c.st.AddEpochMembers(ch.keys.Topic, e.Epoch, author); err != nil {
+		ch.c.logf("chat: %s: epoch members: %v", ch.name, err)
+	}
+	ch.store(e, b)
+	return nil
+}
+
+// message builds the cached message of entry e with body b.
+func (ch *channel) message(e *mlog.Entry, b model.Body) model.Message {
+	c := ch.c
+	author := e.Author.String()
+	msg := model.Message{
+		ID:     e.CID.String(),
+		Buffer: ch.name,
+		Author: author,
+		Nick:   cleanNick(b.Nick),
+		Kind:   b.Kind,
+		Text:   b.Text,
+		File:   b.File,
+		TS:     b.TS,
+		Clock:  e.Clock,
+		Mine:   author == c.selfStr,
+	}
+	if b.Kind == model.KindRekey {
+		msg.Text, msg.File = ch.rekeyText(author, b.Rekey), nil
+	}
+	if msg.TS.IsZero() {
+		msg.TS = time.Now().UTC()
+	}
+	return msg
+}
+
+// store caches a received entry's message and emits it if it is new.
+func (ch *channel) store(e *mlog.Entry, b model.Body) {
+	c := ch.c
+	msg := ch.message(e, b)
+	inserted, err := c.st.AddMessage(msg)
+	if err != nil {
+		c.logf("chat: %s: store message: %v", ch.name, err)
+		return
+	}
+	c.seen(msg.Author, msg.Nick, b.Age, msg.TS)
+	if !inserted || ch.ctx.Err() != nil {
+		return
+	}
+	m := msg
+	c.emit(Event{Type: EvMessage, Buffer: ch.name, Msg: &m})
+	if msg.Kind == model.KindFile && !msg.Mine {
+		c.autoFetch(ch, *msg.File)
+	}
+}
+
+// send seals body with the current key epoch, appends it to the log,
+// caches and emits it, then broadcasts the entry.
 func (ch *channel) send(ctx context.Context, body model.Body) error {
+	if lo := ch.lockedOut(); lo != 0 {
+		return ch.errLockedOut(lo)
+	}
+	_, err := ch.sendWith(ctx, body, ch.current(), nil)
+	return err
+}
+
+// sendWith is send with an explicit key. appended, if not nil, runs right
+// after the entry is in the log. It returns the entry (nil if it was not
+// appended) and an error if anything failed (the entry may still have
+// been appended).
+func (ch *channel) sendWith(ctx context.Context, body model.Body, k epochKey, appended func(*mlog.Entry)) (*mlog.Entry, error) {
 	c := ch.c
 	pt, err := json.Marshal(body)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	sealed, err := crypto.Seal(ch.keys.MsgKey, pt, []byte(ch.keys.Topic))
+	sealed, err := crypto.Seal(k.msg, pt, sealAD(ch.keys.Topic, k.epoch))
 	if err != nil {
-		return err
+		return nil, err
 	}
-	e, raw, err := ch.log.Append(ctx, sealed)
+	e, raw, err := ch.log.AppendDraft(ctx, mlog.Draft{Body: sealed, Epoch: k.epoch})
 	if err != nil {
-		return fmt.Errorf("append to %s: %w", ch.name, err)
+		return nil, fmt.Errorf("append to %s: %w", ch.name, err)
 	}
-	msg := model.Message{
-		ID: e.CID.String(), Buffer: ch.name, Author: c.selfStr, Nick: body.Nick,
-		Kind: body.Kind, Text: body.Text, File: body.File, TS: body.TS, Clock: e.Clock, Mine: true,
+	if appended != nil {
+		appended(e)
 	}
+	if body.Kind != model.KindRekey {
+		if err := c.st.AddEpochMembers(ch.keys.Topic, k.epoch, c.selfStr); err != nil {
+			c.logf("chat: %s: epoch members: %v", ch.name, err)
+		}
+	}
+	msg := ch.message(e, body)
 	if inserted, err := c.st.AddMessage(msg); err != nil {
 		c.logf("chat: %s: store own message: %v", ch.name, err)
 	} else if inserted {
@@ -513,11 +624,11 @@ func (ch *channel) send(ctx context.Context, body model.Body) error {
 	}
 	pctx, cancel := context.WithTimeout(ctx, publishTimeout)
 	defer cancel()
-	if err := ch.publish(pctx, envelope{T: envEntry, B: raw}); err != nil {
+	if err := ch.publish(pctx, envelope{T: envEntry, B: raw, P: e.Body}); err != nil {
 		// The entry is in the log; peers will still get it via heads.
-		return fmt.Errorf("message saved but broadcast failed: %w", err)
+		return e, fmt.Errorf("message saved but broadcast failed: %w", err)
 	}
-	return nil
+	return e, nil
 }
 
 // --- peers ---

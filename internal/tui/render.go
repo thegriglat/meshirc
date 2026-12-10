@@ -87,9 +87,11 @@ func (it *item) render(w int, ownNick string) []string {
 				body, bodyStyle = fileLine(m.File), styleFile
 			case model.KindInvite:
 				body, bodyStyle = inviteBody(m, it.accepted)
-			case model.KindSystem:
+			case model.KindSystem, model.KindRekey:
 				body = sanitize(m.Text)
 				bodyStyle = styleDim.Italic(true)
+			case model.KindDeleted:
+				body, bodyStyle = deletedText, styleDim.Italic(true)
 			default:
 				body = sanitize(m.Text)
 			}

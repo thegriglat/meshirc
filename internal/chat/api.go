@@ -19,6 +19,10 @@ const (
 	EvPeers                     // Buffer + Count: topic peers changed; Buffer "" = total connected
 	EvNick                      // Text: own nick changed
 	EvTransfer                  // Buffer + Text: file transfer progress / completion line
+	// EvDeleted: Buffer + Msg: a cached message was retracted by its author;
+	// Msg is the placeholder (same ID, Kind model.KindDeleted, no text/file)
+	// that replaces it.
+	EvDeleted
 )
 
 // Event is pushed from the backend to the UI.
@@ -91,6 +95,15 @@ type Backend interface {
 	Who(channel string) []string
 	// NickOf returns the display nick for a peer id.
 	NickOf(peerID string) string
+
+	// Delete retracts an own channel message (by Message.ID) with a
+	// tombstone: everyone hides it (EvDeleted) and drops its blocks.
+	Delete(ctx context.Context, buffer, msgID string) error
+	// Rekey rotates the key of a private channel: a new key epoch whose
+	// secret goes, sealed with age, to the known members except exclude
+	// (nicks or peer IDs). Excluded members keep reading old messages but
+	// not new ones.
+	Rekey(ctx context.Context, channel string, exclude []string) (RekeyResult, error)
 
 	Close() error
 }

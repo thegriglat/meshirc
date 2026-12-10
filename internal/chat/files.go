@@ -65,7 +65,8 @@ func (c *Client) Share(ctx context.Context, buffer, path string) error {
 func (c *Client) shareFile(ch *channel, f io.Reader, name string, size int64) {
 	c.emit(Event{Type: EvTransfer, Buffer: ch.name, Text: fmt.Sprintf("sharing %s (%s)…", name, humanSize(size))})
 	pr := c.newProgress(ch.name, name, "uploading", f, size)
-	enc, err := crypto.NewEncryptReader(ch.keys.FileKey, pr)
+	key := ch.current() // the file key of the newest epoch; FileRef.Epoch names it
+	enc, err := crypto.NewEncryptReader(key.file, pr)
 	if err != nil {
 		c.errorf(ch.name, "share %s: %v", name, err)
 		return
@@ -77,7 +78,7 @@ func (c *Client) shareFile(ch *channel, f io.Reader, name string, size int64) {
 		}
 		return
 	}
-	ref := &model.FileRef{CID: root.String(), Name: name, Size: size, Mime: mime.TypeByExtension(filepath.Ext(name))}
+	ref := &model.FileRef{CID: root.String(), Name: name, Size: size, Mime: mime.TypeByExtension(filepath.Ext(name)), Epoch: key.epoch}
 	b := c.body(model.KindFile, "")
 	b.File = ref
 	if err := ch.send(ch.ctx, b); err != nil {
@@ -149,7 +150,7 @@ func (c *Client) download(ch *channel, ref model.FileRef, root cid.Cid, dir stri
 		return
 	}
 	defer r.Close()
-	dec, err := crypto.NewDecryptReader(ch.keys.FileKey, stallReader{r: r, w: watch})
+	dec, err := crypto.NewDecryptReaderKeys(ch.fileKeys(ref.Epoch), stallReader{r: r, w: watch})
 	if err != nil {
 		fail(err)
 		return
@@ -263,6 +264,9 @@ func (c *Client) autoFetch(ch *channel, ref model.FileRef) {
 		c.fetchMu.Lock()
 		delete(c.fetching, ref.CID)
 		c.fetchMu.Unlock()
+		if c.fileDropped(ref.CID) {
+			c.dropFile(ref.CID) // retracted while it was being fetched
+		}
 		if err != nil && ch.ctx.Err() == nil {
 			c.logf("chat: %s: auto-fetch %s: %v", ch.name, ref.CID, err)
 		}

@@ -291,7 +291,37 @@ func (h *headless) exec(ctx context.Context, line string) error {
 		}
 		h.printf("CONNECTED %d %s", len(ps), strings.Join(ids, " "))
 	case tui.CmdHelp:
-		h.printf("OK commands: /join /create /part /nick /msg /me /invite /link /share /get /who /peers /id /buffer /history /quit")
+		h.printf("OK commands: /join /create /part /nick /msg /me /invite /link /share /get /delete /rekey /who /peers /id /buffer /history /quit")
+	case tui.CmdDelete:
+		if err := needBuf(); err != nil {
+			return err
+		}
+		msgs, err := c.History(h.cur, 500, model.Cursor{})
+		if err != nil {
+			return err
+		}
+		n := cmd.N
+		for i := len(msgs) - 1; i >= 0; i-- {
+			m := msgs[i]
+			if !m.Mine || (m.Kind != model.KindText && m.Kind != model.KindAction && m.Kind != model.KindFile) {
+				continue
+			}
+			if n--; n == 0 {
+				return c.Delete(cctx, h.cur, m.ID)
+			}
+		}
+		return fmt.Errorf("no message of yours to delete here")
+	case tui.CmdRekey:
+		ch, err := channelOr(cmd.Channel)
+		if err != nil {
+			return err
+		}
+		res, err := c.Rekey(cctx, ch, cmd.Nicks)
+		if err != nil {
+			return err
+		}
+		h.printf("REKEY %s %d sent=%s removed=%s nokey=%s", ch, res.Epoch,
+			strings.Join(res.Sent, ","), strings.Join(res.Removed, ","), strings.Join(res.NoKey, ","))
 	case tui.CmdQuit:
 		return errQuit
 	default:
@@ -338,6 +368,9 @@ func who(m *model.Message) string {
 func msgText(m *model.Message) string {
 	if m.Kind == model.KindFile && m.File != nil {
 		return fmt.Sprintf("[file %s %d %s]", m.File.Name, m.File.Size, m.File.CID)
+	}
+	if m.Kind == model.KindDeleted {
+		return "[message deleted]"
 	}
 	return m.Text
 }
@@ -421,6 +454,10 @@ func formatEvent(ev chat.Event) string {
 		return "NICK " + escape(ev.Text)
 	case chat.EvTransfer:
 		return fmt.Sprintf("TRANSFER %s %s", buf, escape(ev.Text))
+	case chat.EvDeleted:
+		if ev.Msg != nil {
+			return fmt.Sprintf("DELETED %s %s %s", buf, ev.Msg.ID, who(ev.Msg))
+		}
 	}
 	return fmt.Sprintf("EVENT %d %s %s", ev.Type, buf, escape(ev.Text))
 }
