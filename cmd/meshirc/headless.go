@@ -333,7 +333,7 @@ func (h *headless) exec(ctx context.Context, line string) error {
 		}
 		h.printf("CONNECTED %d %s", len(ps), strings.Join(ids, " "))
 	case tui.CmdHelp:
-		h.printf("OK commands: /join /create /part /nick /msg /query /me /topic /invite /link /share /get /files /delete /rekey /whois /ignore /unignore /notify /away /ping /retry /set /who /peers /id /buffer /history /quit")
+		h.printf("OK commands: /join /create /part /nick /msg /query /close /me /topic /invite /link /share /get /files /delete /rekey /whois /ignore /unignore /notify /away /back /ping /retry /set /who /peers /id /buffer /history /quit")
 	case tui.CmdDelete:
 		if err := needBuf(); err != nil {
 			return err
