@@ -318,7 +318,7 @@ func (m *Model) appendItem(b *buffer, it *item) {
 // the visible part.
 func (m *Model) adjustScroll(b *buffer, it *item) {
 	if b.scroll > 0 {
-		b.scroll += len(it.render(m.layout().tlW, m.nick))
+		b.scroll += m.rowDelta(b, it)
 	}
 }
 
@@ -597,24 +597,9 @@ func (m *Model) timelineWidth() int { return m.layout().tlW }
 func (m *Model) timelineHeight() int { return m.layout().mainH }
 
 // bufferRows renders b for the current timeline width: the lines and, for
-// each, the item it belongs to (nil for the "new messages" divider, drawn
-// after the item that was last seen when b was left).
+// each, the item it belongs to (nil for separators; see daysep.go).
 func (m *Model) bufferRows(b *buffer) ([]string, []*item) {
-	w := m.timelineWidth()
-	mark := m.marks[b]
-	var out []string
-	var owners []*item
-	for i, it := range b.items {
-		for _, l := range it.render(w, m.nick) {
-			out = append(out, l)
-			owners = append(owners, it)
-		}
-		if it == mark && i < len(b.items)-1 {
-			out = append(out, dividerLine(w))
-			owners = append(owners, nil)
-		}
-	}
-	return out, owners
+	return m.timelineRows(b, m.timelineWidth())
 }
 
 func (m *Model) bufferLines(b *buffer) []string {

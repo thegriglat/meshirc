@@ -33,12 +33,14 @@ type item struct {
 	highlight bool
 	accepted  bool       // KindInvite: already accepted with /accept or a click
 	file      *fileEntry // KindFile: the numbered file (shared by its messages)
+	summary   *item      // presence.go: the summary of the run this notice starts
 
 	// render cache
 	cacheW    int
 	cacheNick string
 	cacheVer  int // file.ver the cache was rendered for
 	cache     []string
+	layout    *bodyLayout // urls.go: where the cached lines put the body
 }
 
 // buffer is one sidebar entry: status, #channel or @peer DM.
