@@ -6,9 +6,10 @@
 // Client owns these goroutines (all stopped and waited for by Close):
 //
 //   - dmLoop: reads node.Direct() and turns direct messages into events.
-//   - peersLoop: every PeersInterval (or when kicked by a topic PeerJoin)
-//     emits EvPeers for channels whose topic peer count changed and for the
-//     status buffer (total connected peers).
+//   - peersLoop (status.go): on node change events (connect, disconnect,
+//     identify, topic join/leave; debounced) and every PeersInterval emits
+//     EvPeers for channels whose topic peer count changed and for the network
+//     state, and EvPresence when a known peer goes on- or offline.
 //   - per channel: readLoop (topic messages, PeerJoins, periodic heads
 //     announce) and at most one syncWorker at a time (heads received while a
 //     sync runs are merged into one pending set).
@@ -49,7 +50,7 @@ var _ Backend = (*Client)(nil)
 const (
 	DefaultAutoFetchMax  = 50 << 20
 	DefaultHeadsInterval = 60 * time.Second
-	DefaultPeersInterval = 5 * time.Second
+	DefaultPeersInterval = 15 * time.Second // safety net; changes are event-driven (status.go)
 	// HistoryDepth bounds how many entries back a heads sync walks.
 	HistoryDepth = 500
 	// MaxNickLen is the maximum nick length in runes.
@@ -86,6 +87,9 @@ type Options struct {
 	PeersInterval time.Duration
 	// Logf receives debug logs. nil = discard.
 	Logf func(format string, args ...any)
+
+	// presenceGrace overrides DefaultPresenceGrace (tests).
+	presenceGrace time.Duration
 
 	// onAutoFetch is a test hook called when an auto-fetch finishes.
 	onAutoFetch func(cid string, err error)

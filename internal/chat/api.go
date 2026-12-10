@@ -16,13 +16,16 @@ const (
 	EvJoined                    // Buffer: channel joined (open a buffer)
 	EvParted                    // Buffer: channel left (close the buffer)
 	EvDMOpened                  // Buffer ("@peer") + Text (nick): DM buffer should exist
-	EvPeers                     // Buffer + Count: topic peers changed; Buffer "" = total connected
+	EvPeers                     // Buffer + Count: topic peers online (0 = searching); Buffer "" = meshirc peers, Net set
 	EvNick                      // Text: own nick changed
 	EvTransfer                  // Buffer + Text (+ Xfer): file transfer start / progress / completion line
 	// EvDeleted: Buffer + Msg: a cached message was retracted by its author;
 	// Msg is the placeholder (same ID, Kind model.KindDeleted, no text/file)
 	// that replaces it.
 	EvDeleted
+	// EvPresence: Buffer ("@peer") + Count (1 online, 0 offline): whether a
+	// DM peer is connected right now changed (see PeerOnline).
+	EvPresence
 )
 
 // TransferState is the phase of a file transfer reported in Event.Xfer.
@@ -66,7 +69,8 @@ type Event struct {
 	Text   string
 	Count  int
 	Msg    *model.Message
-	Xfer   *Transfer // EvTransfer, and EvError of a failed transfer; nil otherwise
+	Xfer   *Transfer  // EvTransfer, and EvError of a failed transfer; nil otherwise
+	Net    *NetStatus // EvPeers with Buffer ""; nil otherwise
 }
 
 // Backend is everything the UI needs. Implemented by *Client; the TUI
@@ -134,6 +138,22 @@ type Backend interface {
 	Who(channel string) []string
 	// NickOf returns the display nick for a peer id.
 	NickOf(peerID string) string
+
+	// Network and presence (status.go). ChannelStatus, PeerOnline and
+	// NetStatus never block (memory only); changes also arrive as EvPeers
+	// and EvPresence, so the UI need not poll.
+	//
+	// ChannelStatus: peers in the channel's topic right now; searching is
+	// true while there are none (discovery through the DHT takes 20-40 s).
+	ChannelStatus(channel string) (online int, searching bool)
+	// PeerOnline reports whether a peer is connected right now (DMs are
+	// delivered only then).
+	PeerOnline(peerID string) bool
+	NetStatus() NetStatus
+	// Members lists everyone known in a channel: self, the topic peers
+	// (Online) and the authors of cached messages. Reads the store: call it
+	// off the UI thread.
+	Members(channel string) []Member
 
 	// Delete retracts an own channel message (by Message.ID) with a
 	// tombstone: everyone hides it (EvDeleted) and drops its blocks.

@@ -453,6 +453,7 @@ func TestQuit(t *testing.T) {
 
 func TestCommandsAgainstFake(t *testing.T) {
 	m, fb := setupDemo(t, 0)
+	m.mem.hidden = true // full-width timeline: long paths are matched unwrapped
 	enter(m, "/create secretroom")
 	pump(m, fb)
 	if m.current().name != "#secretroom" || !strings.Contains(bufText(m, m.current()), "invite link:") || !strings.Contains(bufText(m, m.current()), "meshirc://join/secretroom?k=") {
@@ -487,7 +488,7 @@ func TestCommandsAgainstFake(t *testing.T) {
 		t.Fatalf("nick %q", m.nick)
 	}
 	enter(m, "/share /definitely/not/here")
-	if !strings.Contains(bufText(m, m.current()), "no such file") {
+	if !strings.Contains(flatText(bufText(m, m.current())), "no such file") {
 		t.Fatalf("/share error:\n%s", bufText(m, m.current()))
 	}
 	p := filepath.Join(t.TempDir(), "notes.txt")
@@ -511,7 +512,7 @@ func TestCommandsAgainstFake(t *testing.T) {
 		pump(m, fb)
 	}
 	enter(m, "/peers")
-	if !strings.Contains(bufText(m, m.current()), "connected peers: 2") {
+	if !strings.Contains(bufText(m, m.current()), "meshirc peers: 2") {
 		t.Fatal("/peers")
 	}
 	enter(m, "/help")
@@ -544,7 +545,7 @@ func TestEventsRouting(t *testing.T) {
 	}
 	mustBuf(t, m, "@"+FakeBobID)
 	m.focusName("#demo")
-	if !strings.Contains(m.headerBar(m.layout()), "7 in channel") {
+	if !strings.Contains(m.headerBar(m.layout()), "7 online") {
 		t.Fatalf("header %q", m.headerBar(m.layout()))
 	}
 	send(m, eventMsg{chat.Event{Type: chat.EvParted, Buffer: "#demo"}})

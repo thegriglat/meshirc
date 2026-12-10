@@ -99,8 +99,15 @@ func (c *Client) sendDM(ctx context.Context, p peer.ID, kind, text string) error
 	if len(data) > node.MaxDirectSize {
 		return errors.New("message too long")
 	}
+	wasOnline := c.n.Online(p)
 	if err := c.n.SendDirect(ctx, p, data); err != nil {
-		return fmt.Errorf("send to %s: %w", c.displayNick(p.String()), err)
+		who := c.displayNick(p.String())
+		if !wasOnline && !c.n.Online(p) {
+			c.logf("chat: dm to %s: %v", who, err)
+			return fmt.Errorf("%s is offline: direct messages are not stored, "+
+				"they reach the other side only while both of you are online; try again later", who)
+		}
+		return fmt.Errorf("send to %s: %w", who, err)
 	}
 	ps := p.String()
 	msg := model.Message{

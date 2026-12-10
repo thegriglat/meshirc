@@ -33,6 +33,7 @@ type item struct {
 	highlight bool
 	accepted  bool       // KindInvite: already accepted with /accept or a click
 	file      *fileEntry // KindFile: the numbered file (shared by its messages)
+	pending   bool       // own channel message sent while nobody was there (netstatus.go)
 
 	// render cache
 	cacheW    int

@@ -69,8 +69,16 @@ func TestViewSizes(t *testing.T) {
 	fb.Inject(model.Message{Buffer: "#demo", Author: FakeAliceID, Nick: "a-very-long-nickname-indeed", Text: strings.Repeat("y", 250)})
 	pump(m, fb)
 	m.focusName("#demo")
+	// a long member list (panel scrolled below) and an own message pending
+	for i := 0; i < 40; i++ {
+		fb.AddMessage(model.Message{Buffer: "#demo", Author: fmt.Sprintf("12D3KooWPeer%02d", i), Nick: strings.Repeat("n", i), Text: "x"})
+	}
+	run(m, m.membersCmd("#demo"))
+	m.peers["#demo"] = 0
+	enter(m, "pending "+strings.Repeat("z", 120))
+	pump(m, fb)
 	sizes := [][2]int{{1, 1}, {2, 1}, {1, 2}, {5, 2}, {10, 3}, {12, 4}, {39, 4}, {40, 5}, {41, 6},
-		{60, 8}, {80, 24}, {100, 30}, {300, 80}, {20, 100}, {45, 3}}
+		{60, 8}, {80, 24}, {89, 20}, {90, 20}, {91, 2}, {100, 30}, {120, 30}, {300, 80}, {20, 100}, {45, 3}}
 	for _, sz := range sizes {
 		send(m, tea.WindowSizeMsg{Width: sz[0], Height: sz[1]})
 		checkView(t, m, sz[0], sz[1])
@@ -78,6 +86,8 @@ func TestViewSizes(t *testing.T) {
 		send(m, key(tea.KeyPgUp))
 		checkView(t, m, sz[0], sz[1])
 		send(m, wheel(0, 1, false))
+		send(m, wheel(sz[0]-2, 2, false))
+		checkView(t, m, sz[0], sz[1])
 		m.focus(len(m.buffers) - 1)
 		checkView(t, m, sz[0], sz[1])
 		m.focus(0)

@@ -90,6 +90,7 @@ func (t *topic) readEvents() {
 		if err != nil {
 			return
 		}
+		t.n.changed()
 		if ev.Type != pubsub.PeerJoin {
 			continue
 		}

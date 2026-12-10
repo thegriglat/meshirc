@@ -37,6 +37,7 @@ func (m *Model) View() string {
 func (m *Model) mainRows(l layout) []string {
 	win := m.timelineWindow(l)
 	side := m.sidebarRows(l)
+	mem := m.memberRows(l)
 	sep := styleSep.Render(colSep) + " "
 	rows := make([]string, l.mainH)
 	for i := range rows {
@@ -46,10 +47,9 @@ func (m *Model) mainRows(l layout) []string {
 		}
 		tl = fit(tl, l.tlW)
 		if l.sideW > 0 {
-			rows[i] = side[i] + sep + tl
-		} else {
-			rows[i] = tl
+			tl = side[i] + sep + tl
 		}
+		rows[i] = tl + mem[i]
 	}
 	return rows
 }
@@ -144,16 +144,8 @@ func (m *Model) headerBar(l layout) string {
 		left = append(left, seg{fit(" meshirc", l.sideW), styleAccent}, seg{colSep, styleSep.Foreground(colFaint)})
 	}
 	left = append(left, seg{" " + b.title, lipgloss.NewStyle().Bold(true).Foreground(colText)})
-	var info string
-	switch {
-	case b.isChannel():
-		info = fmt.Sprintf("%d in channel", m.peers[b.name])
-	case b.isDM():
-		info = "direct message, both sides must be online"
-	default:
-		info = "server messages and notices"
-	}
-	left = append(left, seg{"  " + info, styleDim})
+	left = append(left, seg{"  ", styleDim})
+	left = append(left, m.headerInfo(b)...)
 	return renderBar(l.w, styleBar, left, nil)
 }
 
@@ -164,8 +156,8 @@ func (m *Model) statusBar() string {
 	l := m.layout()
 	left := []seg{
 		{" " + displayNick(m.nick, m.selfID), lipgloss.NewStyle().Foreground(nickColor(m.selfID, m.nick)).Bold(true)},
-		{"  " + fmt.Sprintf("%d peers", m.peers[""]), lipgloss.NewStyle()},
 	}
+	left = append(left, m.netSegs()...)
 	if l.sideW == 0 {
 		left = append(left, seg{fmt.Sprintf("  [%d] %s", m.cur+1, b.title), lipgloss.NewStyle().Bold(true)})
 	}

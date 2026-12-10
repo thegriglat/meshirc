@@ -66,6 +66,7 @@ func newTC(t *testing.T, name, dir string) *tc {
 		DownloadDir:   filepath.Join(dir, "downloads"),
 		HeadsInterval: 2 * time.Second,
 		PeersInterval: 300 * time.Millisecond,
+		presenceGrace: 2 * time.Second,
 		Logf:          func(f string, a ...any) { t.Logf(name+": "+f, a...) },
 		onAutoFetch: func(cid string, err error) {
 			if err == nil {

@@ -36,11 +36,12 @@ const (
 	CmdHelp
 	CmdQuit
 	CmdClear
-	CmdAccept // Channel ("" = newest pending invite, current buffer first)
-	CmdOpen   // Num (0 = newest file of the buffer)
-	CmdFiles  // list the files of the current buffer
-	CmdDelete // N: delete the N-th last own message of the current buffer (1 = last)
-	CmdRekey  // Channel ("" = current buffer), Nicks: members to exclude
+	CmdAccept  // Channel ("" = newest pending invite, current buffer first)
+	CmdOpen    // Num (0 = newest file of the buffer)
+	CmdFiles   // list the files of the current buffer
+	CmdDelete  // N: delete the N-th last own message of the current buffer (1 = last)
+	CmdRekey   // Channel ("" = current buffer), Nicks: members to exclude
+	CmdMembers // toggle the member list panel
 )
 
 // Command is the result of parsing one input line. Only the fields relevant
@@ -90,12 +91,14 @@ var helpLines = []string{
 	"  /get [N|cid] [dir]      download file N of this buffer (default: the newest)",
 	"  /open [N]               open file N with its program (downloads it first)",
 	"  /files                  list the files of this buffer",
+	"  /members                show or hide the member list (also F2)",
 	"  /who [#chan]  /peers  /clear  /help  /quit",
-	"keys: Ctrl+N/Ctrl+P or Alt+1..9 switch buffers, PgUp/PgDn scroll,",
+	"keys: Ctrl+N/Ctrl+P or Alt+1..9 switch buffers, PgUp/PgDn scroll, F2 members,",
 	"      Tab completes nicks and /share paths, Up/Down input history, Ctrl+C quits",
 	"      : at a word start picks an emoticon (Tab/Enter inserts, Esc closes)",
 	"mouse: click a buffer to switch, an invite to accept it, a #channel to go",
-	"       there, a file to download or open it; wheel scrolls;",
+	"       there, a file to download or open it, a member to message them;",
+	"       wheel scrolls;",
 	"       hold Shift while dragging to select text",
 }
 
@@ -287,6 +290,8 @@ func ParseCommand(line string) (Command, error) {
 		return Command{Kind: CmdID}, nil
 	case "peers":
 		return Command{Kind: CmdPeers}, nil
+	case "members", "nicks":
+		return Command{Kind: CmdMembers}, nil
 	case "help", "h", "?":
 		return Command{Kind: CmdHelp}, nil
 	case "quit", "exit", "q":

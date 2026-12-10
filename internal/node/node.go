@@ -110,6 +110,8 @@ type Node struct {
 	// peers is the gossipsub peer filter. It has its own lock: the filter
 	// runs on the pubsub event loop, which n.mu holders (Join) wait for.
 	peers *peerAllow
+
+	changes changeHub // OnChange subscribers (status.go)
 }
 
 // New starts the node: loads or creates DataDir/identity.key (Ed25519),
@@ -219,6 +221,9 @@ func New(ctx context.Context, cfg Config) (n *Node, err error) {
 	}
 
 	h.SetStreamHandler(DMProtocol, n.handleDM)
+	if err := n.watchChanges(); err != nil {
+		return nil, fmt.Errorf("node: event bus: %w", err)
+	}
 
 	if !cfg.NoMDNS {
 		n.mdns = mdns.NewMdnsService(h, mdnsServiceName, mdnsNotifee{n})

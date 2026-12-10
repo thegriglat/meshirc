@@ -16,6 +16,7 @@ const (
 //
 //	row headerY          header bar (channel title, members)  [h >= 5]
 //	rows mainY..+mainH   sidebar (x < sideW) │ timeline (x >= tlX = sideW+2)
+//	                     │ members (x >= memX, channels only, members.go)
 //	row statusY          status bar                           [h >= 2]
 //	row inputY           input line
 type layout struct {
@@ -30,6 +31,8 @@ type layout struct {
 	tlX     int // first timeline column
 	tlW     int // timeline width (>= 1)
 	sideOff int // index of the buffer drawn on the first sidebar row
+	memW    int // 0: no member panel; else it spans x in [memX, w), separator at x = memX
+	memX    int
 	nBuf    int
 
 	pop pickerBox // emoticon popup over the timeline (picker.go)
@@ -55,7 +58,9 @@ func (m *Model) layout() layout {
 	if l.sideW > 0 {
 		l.tlX = l.sideW + 2 // separator and one blank column
 	}
-	l.tlW = max(l.w-l.tlX, 1)
+	l.memW = m.membersWidth(l.mainH)
+	l.memX = l.w - l.memW
+	l.tlW = max(l.w-l.tlX-l.memW, 1)
 	l.sideOff = max(min(m.sideOff, l.nBuf-l.mainH), 0)
 	l.pop = m.pickerGeometry(l)
 	return l
@@ -104,7 +109,7 @@ func (l layout) inMain(y int) bool { return l.mainH > 0 && y >= l.mainY && y < l
 
 func (l layout) inSidebar(x, y int) bool { return l.sideW > 0 && x >= 0 && x < l.sideW && l.inMain(y) }
 
-func (l layout) inTimeline(x, y int) bool { return x >= l.tlX && x < l.w && l.inMain(y) }
+func (l layout) inTimeline(x, y int) bool { return x >= l.tlX && x < l.tlX+l.tlW && l.inMain(y) }
 
 // window is the visible part of a buffer's rendered timeline: rows
 // lines[start:end] are drawn after pad empty rows (short buffers stick to

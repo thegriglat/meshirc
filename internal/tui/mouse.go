@@ -29,6 +29,10 @@ func (m *Model) handleMouse(ev tea.MouseMsg) tea.Cmd {
 			m.scrollSidebar(l, up)
 			return nil
 		}
+		if l.inMembers(ev.X, ev.Y) {
+			m.scrollMembers(l, up)
+			return nil
+		}
 		if up {
 			return m.scrollUp(wheelLines)
 		}
@@ -42,6 +46,9 @@ func (m *Model) handleMouse(ev tea.MouseMsg) tea.Cmd {
 		if i := l.bufferAt(ev.X, ev.Y); i >= 0 {
 			m.focus(i)
 			return nil
+		}
+		if cmd, ok := m.clickMember(l, ev.X, ev.Y); ok {
+			return cmd
 		}
 		if l.inTimeline(ev.X, ev.Y) {
 			w := m.timelineWindow(l)

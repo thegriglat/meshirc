@@ -91,6 +91,8 @@ type Model struct {
 
 	nick, selfID string
 	peers        map[string]int
+	net          netState    // network state and presence (netstatus.go)
+	mem          memberPanel // member list (members.go)
 
 	listen        bool            // arm the event listener (false in tests)
 	pendingSwitch map[string]bool // channels the user asked to join
@@ -156,10 +158,14 @@ func (m *Model) loadChannelsCmd() tea.Cmd {
 func (m *Model) historyCmd(buf string, before model.Cursor) tea.Cmd {
 	b := m.b
 	older := !before.IsZero()
-	return func() tea.Msg {
+	hist := func() tea.Msg {
 		msgs, err := b.History(buf, historyPage, before)
 		return historyMsg{buffer: buf, msgs: msgs, older: older, err: err}
 	}
+	if !older && strings.HasPrefix(buf, "#") {
+		return tea.Batch(hist, m.membersCmd(buf))
+	}
+	return hist
 }
 
 // --- buffer helpers ---
@@ -421,6 +427,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case nickMsg:
 		m.nick = msg.nick
 		return m, nil
+
+	case membersMsg:
+		m.applyMembers(msg)
+		return m, nil
 	}
 
 	var cmd tea.Cmd
@@ -467,6 +477,7 @@ func (m *Model) handleEvent(ev chat.Event) tea.Cmd {
 				return nil
 			}
 			m.addMessage(msg)
+			return m.afterMessage(msg)
 		}
 	case chat.EvJoined:
 		if ev.Buffer == "" {
@@ -496,7 +507,9 @@ func (m *Model) handleEvent(ev chat.Event) tea.Cmd {
 	case chat.EvDeleted:
 		m.applyDeleted(ev)
 	case chat.EvPeers:
-		m.peers[ev.Buffer] = ev.Count
+		return m.applyPeers(ev)
+	case chat.EvPresence:
+		m.applyPresence(ev)
 	case chat.EvNick:
 		if ev.Text != "" {
 			m.nick = ev.Text
@@ -554,6 +567,8 @@ func (m *Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case tea.KeyTab:
 		m.complete()
 		return m, nil
+	case tea.KeyF2:
+		return m, m.toggleMembers()
 	case tea.KeyUp:
 		m.histPrev()
 		return m, nil
@@ -984,12 +999,11 @@ func (m *Model) execute(c Command) tea.Cmd {
 		return nil
 
 	case CmdPeers:
-		text := fmt.Sprintf("connected peers: %d", m.peers[""])
-		if cur.isChannel() {
-			text += fmt.Sprintf(", in %s: %d", cur.name, m.peers[cur.name])
-		}
-		m.addLine(here, itemNotice, text)
+		m.addLine(here, itemNotice, m.peersText(cur))
 		return nil
+
+	case CmdMembers:
+		return m.toggleMembers()
 
 	case CmdHelp:
 		for _, l := range helpLines {

@@ -139,6 +139,7 @@ func (it *item) render(w int, ownNick string) []string {
 			lines = append(lines, bodyStyle.Render(l))
 		}
 	}
+	lines = pendingMark(it, lines, w)
 	it.cache, it.cacheW, it.cacheNick = lines, w, ownNick
 	if it.file != nil {
 		it.cacheVer = it.file.ver

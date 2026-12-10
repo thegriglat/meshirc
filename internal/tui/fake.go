@@ -39,6 +39,8 @@ type FakeBackend struct {
 	msgs     map[string][]model.Message
 	nicks    map[string]string   // peerID -> nick
 	members  map[string][]string // channel -> peer IDs (besides self)
+	offline  map[string]bool     // peer ID -> not connected (fake_status.go)
+	dhtWait  bool                // DHT not bootstrapped yet (fake_status.go)
 	seq      int
 
 	// Calls records backend calls ("Join #x", "Send #x text hi", ...).
@@ -70,6 +72,7 @@ func NewFakeBackend(nick string) *FakeBackend {
 		msgs:     map[string][]model.Message{},
 		nicks:    map[string]string{FakeAliceID: "alice", FakeBobID: "bob"},
 		members:  map[string][]string{},
+		offline:  map[string]bool{},
 	}
 }
 
@@ -166,7 +169,7 @@ func (f *FakeBackend) Join(ctx context.Context, channel, secret string) error {
 			f.members[channel] = []string{FakeAliceID}
 		}
 	}
-	n := len(f.members[channel])
+	n := f.onlineIn(channel)
 	f.mu.Unlock()
 	if !already {
 		f.emit(chat.Event{Type: chat.EvJoined, Buffer: channel})
@@ -527,7 +530,7 @@ func (f *FakeBackend) SetupDemo(n int) {
 	f.mu.Unlock()
 	_ = f.Join(context.Background(), "#demo", "")
 	_ = f.Join(context.Background(), "#random", "demo-secret")
-	f.emit(chat.Event{Type: chat.EvPeers, Buffer: "", Count: 2})
+	f.emitNet()
 	f.emit(chat.Event{Type: chat.EvNotice, Text: "fake backend: no network, peers are simulated"})
 }
 
