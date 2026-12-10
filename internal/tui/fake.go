@@ -486,6 +486,9 @@ func (f *FakeBackend) Simulate(interval time.Duration) {
 			case 6:
 				m.Buffer = model.DMBuffer(id)
 				m.Text = "psst, a private hello from " + nick
+				if i == 13 { // once: an invite to accept with /accept or a click
+					m.Kind, m.Text = model.KindInvite, "meshirc://join/badboys?k=demosecret"
+				}
 				f.emit(chat.Event{Type: chat.EvDMOpened, Buffer: m.Buffer, Text: nick})
 			default:
 				m.Text = demoLines[randN(len(demoLines))]

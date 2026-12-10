@@ -1,0 +1,63 @@
+package tui
+
+import (
+	tea "github.com/charmbracelet/bubbletea"
+)
+
+const (
+	wheelLines    = 3 // timeline lines per wheel notch
+	wheelSideRows = 1 // sidebar rows per wheel notch
+)
+
+// handleMouse: a left click on a sidebar row focuses that buffer, a click on
+// a pending invite accepts it (on an accepted one, focuses its channel); the
+// wheel scrolls the sidebar when the pointer is over it, the timeline
+// anywhere else. Hit-testing uses the same layout as View.
+func (m *Model) handleMouse(ev tea.MouseMsg) tea.Cmd {
+	l := m.layout()
+	switch ev.Button {
+	case tea.MouseButtonWheelUp, tea.MouseButtonWheelDown:
+		if ev.Action != tea.MouseActionPress {
+			return nil
+		}
+		up := ev.Button == tea.MouseButtonWheelUp
+		if l.inSidebar(ev.X, ev.Y) {
+			m.scrollSidebar(l, up)
+			return nil
+		}
+		if up {
+			return m.scrollUp(wheelLines)
+		}
+		m.scrollDown(wheelLines)
+		return nil
+
+	case tea.MouseButtonLeft:
+		if ev.Action != tea.MouseActionPress {
+			return nil
+		}
+		if i := l.bufferAt(ev.X, ev.Y); i >= 0 {
+			m.focus(i)
+			return nil
+		}
+		if l.inTimeline(ev.X, ev.Y) {
+			it := m.timelineWindow(l).itemAt(l, ev.Y)
+			if isInvite(it) {
+				if it.accepted {
+					ch, _ := inviteChannel(it.msg.Text)
+					m.focusName(ch)
+					return nil
+				}
+				return m.acceptInvite(it)
+			}
+		}
+	}
+	return nil
+}
+
+func (m *Model) scrollSidebar(l layout, up bool) {
+	if up {
+		m.sideOff = max(l.sideOff-wheelSideRows, 0)
+	} else {
+		m.sideOff = max(min(l.sideOff+wheelSideRows, l.nBuf-l.mainH), 0)
+	}
+}

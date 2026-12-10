@@ -16,10 +16,8 @@ import (
 )
 
 const (
-	historyPage    = 200
-	maxInputHist   = 500
-	sidebarMaxW    = 20
-	sidebarMinTerm = 40 // hide the sidebar below this terminal width
+	historyPage  = 200
+	maxInputHist = 500
 )
 
 // --- messages ---
@@ -86,6 +84,8 @@ type Model struct {
 	comp    completion
 
 	width, height int
+	sideOff       int               // first buffer shown in the sidebar (see layout)
+	marks         map[*buffer]*item // read marker: last item seen when the buffer was left
 
 	nick, selfID string
 	peers        map[string]int
@@ -100,6 +100,8 @@ func newModel(b chat.Backend, listen bool) *Model {
 	ctx, cancel := context.WithCancel(context.Background())
 	ti := textinput.New()
 	ti.Prompt = "> "
+	ti.PromptStyle = styleAccent
+	ti.PlaceholderStyle = styleDim
 	ti.CharLimit = 4000
 	ti.Focus()
 	m := &Model{
@@ -112,6 +114,7 @@ func newModel(b chat.Backend, listen bool) *Model {
 		peers:         map[string]int{},
 		listen:        listen,
 		pendingSwitch: map[string]bool{},
+		marks:         map[*buffer]*item{},
 		width:         80,
 		height:        24,
 	}
@@ -201,6 +204,7 @@ func (m *Model) ensure(name string) (*buffer, bool) {
 	if pos <= m.cur {
 		m.cur++ // keep the same buffer focused
 	}
+	m.revealCur()
 	return nb, true
 }
 
@@ -221,20 +225,31 @@ func (m *Model) closeBuffer(name string) {
 	if i <= 0 {
 		return
 	}
+	delete(m.marks, m.buffers[i])
 	m.buffers = append(m.buffers[:i], m.buffers[i+1:]...)
 	if m.cur >= i && m.cur > 0 {
 		m.cur--
 	}
+	m.revealCur()
 }
 
 func (m *Model) focus(i int) {
 	if i < 0 || i >= len(m.buffers) {
 		return
 	}
+	if old := m.current(); i != m.cur {
+		// the read marker of the buffer being left: "new messages" will
+		// be drawn below what was last seen there
+		m.marks[old] = nil
+		if n := len(old.items); n > 0 {
+			m.marks[old] = old.items[n-1]
+		}
+	}
 	m.cur = i
 	b := m.buffers[i]
 	b.unread, b.highlight, b.activity = 0, false, false
 	m.comp = completion{}
+	m.revealCur()
 }
 
 func (m *Model) focusName(name string) {
@@ -292,7 +307,7 @@ func (m *Model) appendItem(b *buffer, it *item) {
 // the visible part.
 func (m *Model) adjustScroll(b *buffer, it *item) {
 	if b.scroll > 0 {
-		b.scroll += len(it.render(m.timelineWidth(), m.nick))
+		b.scroll += len(it.render(m.layout().tlW, m.nick))
 	}
 }
 
@@ -309,6 +324,9 @@ func (m *Model) addMessage(msg model.Message) {
 	if b == m.current() || msg.Mine {
 		return
 	}
+	if isInvite(it) {
+		m.addLine(m.current().name, itemNotice, inviteNotice(msg))
+	}
 	b.unread++
 	if it.highlight || b.isDM() {
 		b.highlight = true
@@ -324,7 +342,14 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width, m.height = max(msg.Width, 0), max(msg.Height, 0)
 		m.input.Width = max(m.width-lipgloss.Width(m.input.Prompt)-1, 1)
 		m.clampScroll(m.current())
+		m.revealCur()
 		return m, nil
+
+	case tea.MouseMsg:
+		return m, m.handleMouse(msg)
+
+	case acceptedMsg:
+		return m, m.applyAccepted(msg)
 
 	case tea.KeyMsg:
 		return m.handleKey(msg)
@@ -493,9 +518,9 @@ func (m *Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.histNext()
 		return m, nil
 	case tea.KeyPgUp:
-		return m, m.pageUp()
+		return m, m.scrollUp(m.page())
 	case tea.KeyPgDown:
-		m.pageDown()
+		m.scrollDown(m.page())
 		return m, nil
 	case tea.KeyRunes:
 		if k.Alt && len(k.Runes) == 1 && k.Runes[0] >= '1' && k.Runes[0] <= '9' {
@@ -523,36 +548,34 @@ func (m *Model) quit() tea.Cmd {
 
 // --- scrolling ---
 
-func (m *Model) timelineWidth() int {
-	w := m.width
-	if sw := m.sidebarWidth(); sw > 0 {
-		w -= sw + 1
-	}
-	return max(w, 1)
-}
+func (m *Model) timelineWidth() int { return m.layout().tlW }
 
-func (m *Model) timelineHeight() int { return max(m.height-2, 0) }
+func (m *Model) timelineHeight() int { return m.layout().mainH }
 
-func (m *Model) sidebarWidth() int {
-	if m.width < sidebarMinTerm {
-		return 0
-	}
-	w := 8
-	for i, b := range m.buffers {
-		if n := lipgloss.Width(fmt.Sprintf("%d %s", i+1, b.title)) + 4; n > w {
-			w = n
+// bufferRows renders b for the current timeline width: the lines and, for
+// each, the item it belongs to (nil for the "new messages" divider, drawn
+// after the item that was last seen when b was left).
+func (m *Model) bufferRows(b *buffer) ([]string, []*item) {
+	w := m.timelineWidth()
+	mark := m.marks[b]
+	var out []string
+	var owners []*item
+	for i, it := range b.items {
+		for _, l := range it.render(w, m.nick) {
+			out = append(out, l)
+			owners = append(owners, it)
+		}
+		if it == mark && i < len(b.items)-1 {
+			out = append(out, dividerLine(w))
+			owners = append(owners, nil)
 		}
 	}
-	return min(w, sidebarMaxW, m.width/4)
+	return out, owners
 }
 
 func (m *Model) bufferLines(b *buffer) []string {
-	w := m.timelineWidth()
-	var out []string
-	for _, it := range b.items {
-		out = append(out, it.render(w, m.nick)...)
-	}
-	return out
+	lines, _ := m.bufferRows(b)
+	return lines
 }
 
 func (m *Model) maxScroll(b *buffer) int {
@@ -563,12 +586,16 @@ func (m *Model) clampScroll(b *buffer) {
 	b.scroll = max(min(b.scroll, m.maxScroll(b)), 0)
 }
 
-func (m *Model) pageUp() tea.Cmd {
+// page is the PgUp/PgDn step.
+func (m *Model) page() int { return max(m.timelineHeight()-1, 1) }
+
+// scrollUp scrolls the current buffer n lines back; when already at the top
+// it asks the backend for older history.
+func (m *Model) scrollUp(n int) tea.Cmd {
 	b := m.current()
-	page := max(m.timelineHeight()-1, 1)
 	ms := m.maxScroll(b)
 	atTop := b.scroll >= ms
-	b.scroll = min(b.scroll+page, ms)
+	b.scroll = min(b.scroll+n, ms)
 	if atTop && !b.isStatus() && !b.loadingOlder && !b.noMoreHistory {
 		b.loadingOlder = true
 		return m.historyCmd(b.name, b.oldestTSOrNow())
@@ -583,10 +610,9 @@ func (b *buffer) oldestTSOrNow() time.Time {
 	return time.Now()
 }
 
-func (m *Model) pageDown() {
+func (m *Model) scrollDown(n int) {
 	b := m.current()
-	page := max(m.timelineHeight()-1, 1)
-	b.scroll = max(b.scroll-page, 0)
+	b.scroll = max(b.scroll-n, 0)
 }
 
 // --- input history ---
@@ -891,6 +917,13 @@ func (m *Model) execute(c Command) tea.Cmd {
 
 	case CmdQuit:
 		return m.quit()
+
+	case CmdAccept:
+		it, err := m.findInvite(c.Channel)
+		if err != nil {
+			return fail(err)
+		}
+		return m.acceptInvite(it)
 
 	case CmdClear:
 		cur.items = nil
