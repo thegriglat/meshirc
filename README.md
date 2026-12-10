@@ -1,103 +1,181 @@
 # meshirc
 
-P2P-чат в стиле IRC без серверов: один бинарник = узел сети + хранилище + терминальный интерфейс.
-Каналы защищены общим секретом, история лежит в подписанном журнале в IPFS, файлы шифруются (age).
+Serverless, IRC-style peer-to-peer chat. One binary is the network node, the storage and the
+terminal UI. Private channels are protected by a shared generated secret, channel history is a
+signed append-only log stored in IPFS, and shared files are encrypted (age) before they leave
+your machine.
 
-## Установка
+## Install
 
-Готовые бинарники — в Releases. Или из исходников (Go ≥ 1.26):
+- Release binaries for Linux, macOS and Windows are on the Releases page.
+- With Go 1.26 or newer:
+
+  ```bash
+  go install github.com/thegriglat/meshirc/cmd/meshirc@latest
+  ```
+
+- From a checkout: `make build` (produces `./meshirc`); `make release` cross-compiles into `dist/`.
+
+## Run
 
 ```bash
-go install github.com/thegriglat/meshirc/cmd/meshirc@latest
+meshirc --nick alice
 ```
 
-## Запуск
+The nick is saved and reused on the next start. Data lives in `~/.local/share/meshirc`
+(`$XDG_DATA_HOME/meshirc`): `identity.key` (node key), `age.key` (invite key), `ipfs/` (blocks),
+`meshirc.db` (SQLite cache) and `meshirc.log`. Downloads go to `~/Downloads/meshirc`.
 
-```bash
-meshirc --nick greg
-```
-
-Данные: `~/.local/share/meshirc` (ключи, IPFS-блоки, SQLite). Скачанные файлы: `~/Downloads/meshirc`.
-
-## Как позвать друга
-
-| Что | Команда |
-|---|---|
-| Создать закрытый канал | `/create #friends` → ссылка `meshirc://join/...` |
-| Войти по ссылке | `/join meshirc://join/...` |
-| Адресное приглашение (откроет только он) | друг делает `/id` и присылает визитку, вы — `/invite <визитка> #friends` |
-| Пригласить знакомого по нику | `/invite nick #friends` (ссылка уйдёт ему в личку) |
-
-## Команды
-
-```
-/join #chan [secret] | /join <ссылка>   /create #chan   /part   /link   /invite   /id
-/nick name   /msg nick text   /query nick   /close [буфер]   /me text   /who   /members   /peers   /help   /quit
-/topic [текст]  (тема канала; без текста — показать, `/topic -` — убрать)
-/share путь...   /get [N]   /open [N]   /files [all] [часть имени]
-/delete [n]  (удалить своё сообщение)   /rekey [#chan] [ник…]  (новый ключ канала без перечисленных)
-/away [текст]  (без текста или /back — снова здесь)   /ping [ник]   /retry [#chan]   /set [ключ [значение]]
-/whois ник   /ignore [ник]   /unignore ник   /notify [#chan|N] [all|mentions|none]
-```
-
-Тему канала может поменять любой участник; смена видна в ленте («alice set the topic: …»),
-текущая тема — в заголовке. `/query nick` открывает личку, ничего не отправляя; `/close` закрывает
-личку (канал покидают через `/part`), новое сообщение собеседника откроет её снова.
-
-`/away обед` — вы «отошли»: в статус-строке приглушённое `away`, участники общих каналов видят
-пометку, а кто напишет вам в личку, получит один раз за время отсутствия строку
-«greg·abcd is away: обед». После перезапуска статус сбрасывается (как в IRC).
-
-`/ping alice` — задержка до собеседника: `pong from alice·a11c: 42 ms (direct)`; если соединения нет,
-meshirc попробует подключиться (до 10 с). `/retry [#chan]` — искать участников канала (без аргумента —
-всех каналов) в DHT прямо сейчас, не дожидаясь таймера.
-
-`/set` — настройки (сохраняются между запусками): `/set` — список, `/set ключ` — значение,
-`/set ключ значение` — изменить, `/set ключ -` — сбросить.
-
-| Ключ | Что | По умолчанию |
+| Flag | Default | Meaning |
 |---|---|---|
-| `highlight` | слова через запятую, которые подсвечиваются как упоминание ника | — |
-| `bell` | `on`/`off`: звонок терминала при упоминании и в личке, если окно не в фокусе или буфер не текущий | `off` |
-| `downloads` | папка для `/get` (флаг `--downloads` важнее, если задан) | `~/Downloads/meshirc` |
-| `autofetch` | автоподкачка файлов каналов до этого размера, МБ (`0` — выкл.) | `50` |
+| `--nick name` | saved nick, else `$USER` | your display name |
+| `--data dir` | `~/.local/share/meshirc` | data directory (one per identity) |
+| `--downloads dir` | `~/Downloads/meshirc` | where `/get` saves files (beats `/set downloads`) |
+| `--port n` | `0` (random) | TCP/QUIC listen port; a fixed, forwarded port helps others reach you |
+| `--connect addr` | — | multiaddr or peer ID to dial at startup (repeatable) |
+| `--no-mdns` | off | disable LAN discovery |
+| `--no-dht` | off | disable the public DHT (no internet discovery) |
+| `--headless` | off | no UI: commands on stdin, events on stdout |
+| `--version` | — | print the version and exit |
 
-Кто есть кто. Ник — только отображаемое имя, личность — ключ (`ник·abcd`, последние 4 символа PeerID).
-`/whois ник` показывает PeerID, отпечаток ключа (`3f9a 0c12 77e1 b0d4 9e2a` — сверьте его голосом
-при встрече), age-ключ, как вы соединены (direct / relay), когда человек писал последний раз, общие
-каналы и прежние ники. Если ник, известный с одним ключом, появляется у другого, meshirc один раз
-предупредит: `warning: nick alice is now used by a different key (alice·9f2c, before: alice·a11c)`.
-Ник, занятый несколькими ключами, уточняйте суффиксом: `/whois alice·9f2c`.
+Peers are found through the public IPFS DHT (usually 20–40 s) and mDNS on the LAN. The channel
+header shows "searching for peers…" until someone is found, then "N online · M known".
+A message sent to an empty channel is kept and marked "(no peers yet, will sync)".
 
-`/ignore ник` прячет человека у вас: его сообщения в каналах не показываются (но хранятся —
-после `/unignore` история видна), лички и приглашения от него отбрасываются. `/notify` задаёт
-«громкость» буфера: `all` — как обычно, `mentions` — счётчик только за упоминания и лички
-(в списке буферов значок `~`), `none` — буфер молчит (`-`). Всё это хранится локально.
+## Inviting a friend
 
-Клавиши: Ctrl+N / Ctrl+P — буферы, Alt+1..9 — переход, PgUp/PgDn — прокрутка, Tab — ник
-(в `/share` — путь), F2 — список участников.
+| Goal | How |
+|---|---|
+| Create a private channel | `/create #friends` prints a link `meshirc://join/friends?k=…` |
+| Join by link | `/join meshirc://join/…` (or paste it and click) |
+| Show the link again | `/link [#chan]` |
+| Invite someone you already share a channel with | `/invite nick #friends` sends an addressed link by DM; they `/accept` or click it |
+| Invite a stranger safely | they run `/id` and send you their ID card `meshirc://id/<peerID>?age=age1…`; you run `/invite <card> #friends` and send back the link it prints |
 
-Статус сети: в заголовке канала — «searching for peers…», пока в канале никого не нашли (поиск
-через DHT занимает 20–40 с), потом «N online · M known» (сейчас в сети / известны по истории).
-Своё сообщение, отправленное в пустой канал, помечено «(no peers yet, will sync)»: оно сохранено
-и уйдёт, как только появится кто-то из участников. В личке заголовок показывает, в сети ли
-собеседник. В строке состояния — число пиров meshirc (не всех соединений) и приглушённо
-«dht N» — число соединений DHT; «relayed» — пиры, доступные только через relay (чат по ним не идёт).
+An addressed link (`e=` parameter) is encrypted to the recipient's key: only they can open it,
+so it can travel over any messenger. A plain `k=` link works for anyone who has it.
 
-Список участников: панель справа в канале (на терминалах от 90 колонок; F2 или `/members`
-скрывает и показывает): `*` — в сети сейчас, приглушённые — известны по истории. Щелчок по нику
-открывает личку, колесо прокручивает список.
+## Commands
 
-Файлы: перетащите файл в окно терминала (или `/share путь`) — meshirc спросит, отправить ли его
-в текущий канал. Присланные файлы пронумерованы: щелчок по строке файла или `/get N` скачивает,
-повторный щелчок или `/open N` открывает. `/files` — все файлы буфера за всю историю (номер, имя,
-размер, кто прислал, дата, состояние), `/files all` — файлы всех каналов и личек по буферам,
-`/files отчёт` и `/files all pdf` — только файлы, в имени которых есть эта строка. Щелчок по строке
-списка скачивает или открывает файл, даже если он из другого буфера.
+Type `/` to get a popup of commands with their syntax; Tab completes commands, channels, nicks
+and paths. `/help` prints the same list.
 
-## Ограничения
+| Command | What it does |
+|---|---|
+| **Channels** | |
+| `/join #chan [secret]`, `/j` | join a public channel; a secret must be a generated one |
+| `/join meshirc://...` | join by invite link |
+| `/create #chan` | create a private channel, print its invite link |
+| `/part [#chan]`, `/leave` | leave a channel |
+| `/topic [text \| -]` | show or set the channel topic; `-` removes it |
+| `/who [#chan]`, `/names` | who is in a channel |
+| `/link [#chan]` | show the channel invite link |
+| `/invite nick [#chan]` | send an invite link by DM |
+| `/invite age1…\|meshirc://id/… [#chan]` | make an addressed link to pass on yourself |
+| `/accept [#chan]` | accept the newest invite (or the one to `#chan`) |
+| `/rekey [#chan] [nick…]` | new channel key; the listed members are left out |
+| **Messages** | |
+| `/me text` | action |
+| `/msg nick text` | direct message (opens an `@` buffer) |
+| `/query nick` | open a DM buffer without sending |
+| `/close [buffer]` | close a DM buffer (channels: `/part`) |
+| `/delete [n]`, `/del` | delete your last (or n-th last) message here |
+| **People** | |
+| `/nick name` | change your nick |
+| `/whois nick\|nick·abcd\|peerID`, `/wi` | fingerprint, connection, last seen, channels, earlier nicks |
+| `/ignore [nick\|peerID]` | hide a peer's messages, drop their DMs; no argument: list |
+| `/unignore nick\|peerID` | show an ignored peer again (history comes back) |
+| `/away [text]`, `/back` | mark yourself away / back |
+| `/ping [nick]` | round-trip time to a peer (in a DM: that peer) |
+| `/id` | show your ID card (for others' `/invite`) |
+| **Files** | |
+| `/share path...` | share files to the current channel (or drop files on the terminal) |
+| `/get [N\|cid] [dir]` | download file N of this buffer (default: the newest) |
+| `/open [N]` | open file N with its program (downloads it first) |
+| `/files [all] [text]` | list files of this buffer (`all`: every buffer), filtered by name |
+| **Settings and view** | |
+| `/set [key [value]]` | show or change settings (see below) |
+| `/notify [#chan\|buffer] [all\|mentions\|none]` | how loud a buffer is; no level: show it |
+| `/members`, `/nicks` | show or hide the member list (also F2) |
+| `/buffer N\|name`, `/buf`, `/N` | go to a buffer by number or name |
+| `/clear` | clear this buffer's timeline |
+| **Misc** | |
+| `/peers` | meshirc peers and DHT state |
+| `/retry [#chan]` | search the DHT for peers now (no channel: all) |
+| `/help`, `/h`, `/?` | show help |
+| `/quit`, `/exit`, `/q` | quit |
 
-- Узлы должны суметь соединиться напрямую (в одной сети, белый IP / проброшенный порт `--port`,
-  или успешное пробитие NAT). Через публичные relay IPFS соединение ограничено, и чат по нему не идёт.
-- Личка работает, только когда оба онлайн.
-- Удалить или изменить отправленное нельзя.
+## Keys and mouse
+
+| Key | Action |
+|---|---|
+| Ctrl+N / Ctrl+P, Alt+1..9 | switch buffers |
+| Ctrl+X or Alt+A | next buffer with unread messages (mentions and DMs first) |
+| PgUp / PgDn | scroll (PgUp at the top loads older history) |
+| End or Ctrl+End | back to the bottom |
+| Up / Down | input history |
+| Tab | complete `/commands`, `#channels`, nicks and `/share` paths |
+| `/` at line start, `:` at word start | command popup, emoticon picker (Up/Down, Tab/Enter, Esc) |
+| F2 | show or hide the member list |
+| Ctrl+C | quit |
+
+Mouse: click a buffer to switch, an invite to accept it, a `#channel` to go there, a file line
+to download (click again to open), "new below" to jump down, a member to message them. The
+wheel scrolls. Hold Shift while dragging to select text. Pasting or dropping file paths into an
+empty input asks "share … to #chan? Enter - yes, Esc - no".
+
+## Settings
+
+`/set` lists, `/set key` shows, `/set key value` changes, `/set key -` resets. Settings persist.
+
+| Key | Value | Default |
+|---|---|---|
+| `highlight` | comma-separated words highlighted like your nick | — |
+| `bell` | `on`/`off`: terminal bell on mentions and DMs you are not looking at | `off` |
+| `downloads` | default directory for `/get` (`--downloads` wins if given) | `~/Downloads/meshirc` |
+| `autofetch` | fetch files shared in your channels up to this size, MB (`0` = off) | `50` |
+
+## Security notes
+
+- **Identity** is a key, not a nick. Nicks show as `nick·abcd` (last 4 characters of the peer
+  ID). `/whois` shows a fingerprint (`3f9a 0c12 77e1 b0d4 9e2a`) to compare in person. If a
+  known nick appears with a different key you get a warning once.
+- **Private channels** (`hid` in the sidebar) use a generated secret: `/join` refuses secrets
+  that were not generated (at least 128 random bits, base64url). Message bodies are encrypted
+  with XChaCha20-Poly1305, files with age; the log entries are signed by their authors.
+- **Public channels** (`pub`) have keys derived from the name: anyone who knows the name can
+  read them.
+- **DMs** go over a direct encrypted libp2p stream (Noise) and work only while both are online.
+- **`/rekey`** gives a channel a new key that the listed members do not get. They still see
+  that traffic happens (who, when, sizes) but not its content. There is no forward secrecy:
+  a leaked key opens its whole key epoch.
+- **`/delete`** is best-effort: peers drop the message body, but whoever already fetched it
+  keeps it.
+- **On disk** the local database (`meshirc.db`) is not encrypted: channel secrets and the
+  message cache are in plain text. Use full-disk encryption or put `--data` on an encrypted
+  directory (e.g. gocryptfs).
+
+## Headless mode and bots
+
+`meshirc --headless` reads one command per line on stdin (the TUI syntax, plus `/buffer #chan`
+to pick the current buffer and `/history [n]`) and prints one event per line on stdout. Logs go
+to stderr. The full line format is the comment at the top of
+[`cmd/meshirc/headless.go`](cmd/meshirc/headless.go). Example output:
+
+```
+SELF 12D3KooW…
+JOINED #friends
+MSG #friends alice·a11c: hi there
+FILE #friends report.pdf 2154321 bafy… bob·9f2c
+```
+
+Run a bot with its own data directory (`--data ~/.mybot --nick bot`) and invite it like a person.
+
+## Limitations
+
+- Peers must reach each other directly: same LAN, a public IP or forwarded `--port`, or
+  successful NAT hole punching. A relayed-only connection is shown as "relayed" and does not
+  carry chat.
+- DMs work only while both sides are online.
+- Messages cannot be edited; deletion is best-effort.
+- A newcomer to a rekeyed channel reads epoch 0 and the current epoch, not the ones in between.

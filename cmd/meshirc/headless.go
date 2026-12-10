@@ -56,6 +56,9 @@ import (
 //	FOUND <channel|*> <n>               /retry: distinct peers found
 //	SET <key> <value>                   /set (one line per setting without a key)
 //	WHOIS / IGNORED / NOTIFY            see headless_peers.go
+//	DELETED <buffer> <id> <nick·abcd>   a message was retracted by its author (/delete)
+//	REKEY <channel> <epoch> sent=<ids> removed=<ids> nokey=<ids>   /rekey (comma-separated lists)
+//	EVENT <type> <buffer> <text>        any other event (fallback)
 //
 // Stdin EOF or /quit shuts down.
 func runHeadless(ctx context.Context, c *chat.Client, n *node.Node, in io.Reader, out io.Writer) error {
