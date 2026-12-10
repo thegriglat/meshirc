@@ -216,10 +216,10 @@ func TestChannels(t *testing.T) {
 	}
 	b.waitFor("joined", func(ev Event) bool { return ev.Type == EvJoined && ev.Buffer == "#secret" })
 	// eve knows the name but not the secret.
-	if err := e.Join(ctx(t), "#secret", "wrong"); err != nil {
+	if err := e.Join(ctx(t), "#secret", sec("wrong")); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.Join(ctx(t), "#secret", "other"); err == nil {
+	if err := e.Join(ctx(t), "#secret", sec("other")); err == nil {
 		t.Fatal("joining with a different key while joined should fail")
 	}
 
@@ -316,7 +316,7 @@ func TestCatchUpAndRestart(t *testing.T) {
 	b := newTC(t, "bob", "")
 	connect(t, b, a)
 	for _, x := range []*tc{a, b} {
-		if err := x.Join(ctx(t), "#hist", "s3cret"); err != nil {
+		if err := x.Join(ctx(t), "#hist", sec("s3cret")); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -332,7 +332,7 @@ func TestCatchUpAndRestart(t *testing.T) {
 	cdir := t.TempDir()
 	c := newTC(t, "carol", cdir)
 	connect(t, c, a)
-	if err := c.Join(ctx(t), "#hist", "s3cret"); err != nil {
+	if err := c.Join(ctx(t), "#hist", sec("s3cret")); err != nil {
 		t.Fatal(err)
 	}
 	for i := 0; i < 3; i++ {
@@ -352,7 +352,7 @@ func TestCatchUpAndRestart(t *testing.T) {
 		t.Fatalf("restart: id %s nick %q", c2.SelfID(), c2.Nick())
 	}
 	c2.waitFor("rejoined", func(ev Event) bool { return ev.Type == EvJoined && ev.Buffer == "#hist" })
-	if chs := c2.Channels(); len(chs) != 1 || chs[0].Secret != "s3cret" {
+	if chs := c2.Channels(); len(chs) != 1 || chs[0].Secret != sec("s3cret") {
 		t.Fatalf("channels after restart: %+v", chs)
 	}
 	connect(t, c2, a)
@@ -375,7 +375,7 @@ func TestFiles(t *testing.T) {
 	b := newTC(t, "bob", "")
 	connect(t, b, a)
 	for _, x := range []*tc{a, b} {
-		if err := x.Join(ctx(t), "#files", "k"); err != nil {
+		if err := x.Join(ctx(t), "#files", sec("k")); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -557,7 +557,7 @@ func TestDMAndInvites(t *testing.T) {
 	}
 
 	// Plain invite to a peer whose age key is unknown falls back to k=.
-	if err := e.Join(ctx(t), "#eveonly", "zzz"); err != nil {
+	if err := e.Join(ctx(t), "#eveonly", sec("zzz")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.Invite(ctx(t), b.SelfID(), "#eveonly"); err != nil {
@@ -568,7 +568,7 @@ func TestDMAndInvites(t *testing.T) {
 		return ev.Type == EvMessage && ev.Buffer == eb && ev.Msg != nil && ev.Msg.Kind == model.KindInvite
 	}).Msg
 	// eve had never talked to bob, so his age key was unknown to her.
-	if inv, err := invite.Parse(pm.Text); err != nil || inv.Secret != "zzz" {
+	if inv, err := invite.Parse(pm.Text); err != nil || inv.Secret != sec("zzz") {
 		t.Fatalf("plain invite %q: %+v %v", pm.Text, inv, err)
 	}
 }

@@ -652,6 +652,10 @@ func (m *Model) scrollDown(n int) {
 	b.scroll = max(b.scroll-n, 0)
 }
 
+// publicWarning is shown on joining a channel without a secret.
+const publicWarning = "public channel: anyone who knows the name can read it; " +
+	"for a private one use /create #name"
+
 // --- input history ---
 
 func (m *Model) histPrev() {
@@ -842,11 +846,16 @@ func (m *Model) execute(c Command) tea.Cmd {
 
 	case CmdJoin:
 		m.pendingSwitch[c.Channel] = true
+		_, had := m.find(c.Channel)
 		return m.do(here, func(ctx context.Context) (tea.Msg, error) {
 			if err := b.Join(ctx, c.Channel, c.Secret); err != nil {
 				return nil, err
 			}
-			return openMsg{buffer: c.Channel, focus: true}, nil
+			om := openMsg{buffer: c.Channel, focus: true}
+			if c.Secret == "" && had == nil {
+				om.text = publicWarning
+			}
+			return om, nil
 		})
 
 	case CmdJoinLink:

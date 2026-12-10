@@ -26,7 +26,8 @@ func TestParseCommand(t *testing.T) {
 
 		{"/join #go", Command{Kind: CmdJoin, Channel: "#go"}, ""},
 		{"/join go", Command{Kind: CmdJoin, Channel: "#go"}, ""},
-		{"/JOIN   go   s3cret  ", Command{Kind: CmdJoin, Channel: "#go", Secret: "s3cret"}, ""},
+		{"/JOIN   go   AAECAwQFBgcICQoLDA0ODw  ", Command{Kind: CmdJoin, Channel: "#go", Secret: "AAECAwQFBgcICQoLDA0ODw"}, ""},
+		{"/join #go s3cret", Command{}, "too weak"},
 		{"/j #go", Command{Kind: CmdJoin, Channel: "#go"}, ""},
 		{"/join", Command{}, "usage: /join"},
 		{"/join #", Command{}, "empty channel"},
@@ -145,5 +146,19 @@ func TestNormalizeChannel(t *testing.T) {
 		if _, err := NormalizeChannel(in); err == nil {
 			t.Errorf("NormalizeChannel(%q): want error", in)
 		}
+	}
+}
+
+func TestJoinPublicWarns(t *testing.T) {
+	m, fb := setupDemo(t, 0)
+	enter(m, "/join #lobby")
+	pump(m, fb)
+	if m.current().name != "#lobby" || !strings.Contains(flatText(bufText(m, m.current())), "public channel: anyone") {
+		t.Fatalf("no warning:\n%s", bufText(m, m.current()))
+	}
+	enter(m, "/join #lobby")
+	pump(m, fb)
+	if n := strings.Count(flatText(bufText(m, m.current())), "public channel: anyone"); n != 1 {
+		t.Fatalf("warned %d times", n)
 	}
 }

@@ -18,7 +18,7 @@ import (
 func TestPartitionHeal(t *testing.T) {
 	const (
 		channel = "#split"
-		secret  = "partition"
+		secret  = "j7Hq0cY0x6s1m2Xn9pQ4rA"
 		perNode = 4
 	)
 	a1, a2 := newTC(t, "a1", ""), newTC(t, "a2", "")

@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/thegriglat/meshirc/internal/crypto"
 )
 
 // CmdKind identifies a parsed input line.
@@ -68,7 +70,7 @@ var homeDir = os.UserHomeDir
 // helpLines is shown by /help.
 var helpLines = []string{
 	"commands:",
-	"  /join #chan [secret]    join a channel (no secret = public)",
+	"  /join #chan [secret]    join a public channel; a secret must be a generated one",
 	"  /join meshirc://...     join via invite link",
 	"  /create #chan           create a private channel, prints its invite link",
 	"  /part [#chan]           leave a channel",
@@ -133,6 +135,9 @@ func ParseCommand(line string) (Command, error) {
 		}
 		c := Command{Kind: CmdJoin, Channel: ch}
 		if len(args) == 2 {
+			if err := crypto.CheckSecret(args[1]); err != nil {
+				return Command{}, err
+			}
 			c.Secret = args[1]
 		}
 		return c, nil

@@ -98,7 +98,16 @@ func (c *Client) channel(name string) *channel {
 }
 
 // Join implements Backend.
+//
+// A non-empty secret must be a generated one (crypto.CheckSecret); weak
+// secrets of channels joined before that rule still work through links and
+// on restart, which do not come through here.
 func (c *Client) Join(ctx context.Context, channel, secret string) error {
+	if secret != "" {
+		if err := crypto.CheckSecret(secret); err != nil {
+			return err
+		}
+	}
 	return c.join(ctx, channel, secret, time.Time{})
 }
 
@@ -291,7 +300,7 @@ func (c *Client) JoinLink(ctx context.Context, link string) error {
 			return err
 		}
 	}
-	if err := c.Join(ctx, inv.Channel, secret); err != nil {
+	if err := c.join(ctx, inv.Channel, secret, time.Time{}); err != nil {
 		return err
 	}
 	if inv.Inviter != "" && inv.Inviter != c.selfStr {

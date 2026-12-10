@@ -1,6 +1,8 @@
 package chat
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -116,4 +118,11 @@ func TestHumanSize(t *testing.T) {
 			t.Errorf("humanSize(%d) = %q", n, got)
 		}
 	}
+}
+
+// sec turns a test label into a valid generated-format channel secret
+// (crypto.CheckSecret), the same for the same label.
+func sec(label string) string {
+	h := sha256.Sum256([]byte("test secret " + label))
+	return base64.RawURLEncoding.EncodeToString(h[:])
 }

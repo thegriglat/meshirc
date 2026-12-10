@@ -98,6 +98,27 @@ func DeriveChannelKeys(name, secret string) ChannelKeys {
 	return k
 }
 
+// MinSecretBytes is the least entropy CheckSecret accepts for a typed-in
+// channel secret (128 bits).
+const MinSecretBytes = 16
+
+// ErrWeakSecret is returned by CheckSecret.
+var ErrWeakSecret = errors.New("secret too weak: only generated secrets are accepted " +
+	"(base64url, at least 128 bits); use /create for a new private channel or join by its link")
+
+// CheckSecret accepts only secrets in the form NewSecret makes: unpadded
+// base64url of at least MinSecretBytes random bytes. A secret typed by a
+// person is cheap to brute-force offline (the channel topic and rendezvous
+// are derived from it with a fast hash), so it is refused rather than
+// estimated.
+func CheckSecret(s string) error {
+	b, err := base64.RawURLEncoding.DecodeString(s)
+	if err != nil || len(b) < MinSecretBytes {
+		return ErrWeakSecret
+	}
+	return nil
+}
+
 // NewSecret returns a fresh random channel secret: 32 random bytes,
 // base64url without padding.
 func NewSecret() string {

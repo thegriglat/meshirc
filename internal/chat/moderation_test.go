@@ -56,7 +56,7 @@ func TestDeleteMessages(t *testing.T) {
 	b := newTC(t, "bob", "")
 	connect(t, b, a)
 	for _, x := range []*tc{a, b} {
-		if err := x.Join(ctx(t), "#t", "k"); err != nil {
+		if err := x.Join(ctx(t), "#t", sec("k")); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -158,7 +158,7 @@ func TestDeleteMessages(t *testing.T) {
 	c := newTC(t, "carol", "")
 	connect(t, c, a)
 	connect(t, c, b)
-	if err := c.Join(ctx(t), "#t", "k"); err != nil {
+	if err := c.Join(ctx(t), "#t", sec("k")); err != nil {
 		t.Fatal(err)
 	}
 	c.waitPeers("#t", 1)
@@ -341,7 +341,7 @@ func TestUndecryptedLater(t *testing.T) {
 	b := newTC(t, "bob", "")
 	connect(t, b, a)
 	for _, x := range []*tc{a, b} {
-		if err := x.Join(ctx(t), "#u", "base"); err != nil {
+		if err := x.Join(ctx(t), "#u", sec("base")); err != nil {
 			t.Fatal(err)
 		}
 	}
