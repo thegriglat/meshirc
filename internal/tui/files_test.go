@@ -449,8 +449,8 @@ func TestGetOpenFilesCommands(t *testing.T) {
 	txt = notices(b)
 	for _, want := range []string{
 		"files in #demo:",
-		"[1] a.bin  100 B  from alice·a11c  saved " + a.path,
-		"[2] b.bin  200 B  from alice·a11c  saved " + bb.path,
+		"[1] a.bin  100 B  from alice·a11c  " + shortDate(time.Now()) + "  saved " + a.path,
+		"[2] b.bin  200 B  from alice·a11c  " + shortDate(time.Now()) + "  saved " + bb.path,
 	} {
 		if !strings.Contains(txt, want) {
 			t.Fatalf("/files: no %q in\n%s", want, txt)
@@ -552,7 +552,10 @@ func TestFileStateEvents(t *testing.T) {
 func notices(b *buffer) string {
 	var sb strings.Builder
 	for _, it := range b.items {
-		if it.kind != itemMsg {
+		if it.fileBuf != nil { // a /files row: as it shows now
+			sb.WriteString(it.fileRowText())
+			sb.WriteByte('\n')
+		} else if it.kind != itemMsg {
 			sb.WriteString(it.text)
 			sb.WriteByte('\n')
 		}

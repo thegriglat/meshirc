@@ -106,7 +106,10 @@ func TestParseCommand(t *testing.T) {
 		{"/open bafy", Command{}, "usage: /open"},
 		{"/open 1 2", Command{}, "usage: /open"},
 		{"/files", Command{Kind: CmdFiles}, ""},
-		{"/files x", Command{}, "usage: /files"},
+		{"/files Report Q3 ", Command{Kind: CmdFiles, Text: "Report Q3"}, ""},
+		{"/files ALL", Command{Kind: CmdFiles, All: true}, ""},
+		{"/files all .PDF", Command{Kind: CmdFiles, All: true, Text: ".PDF"}, ""},
+		{"/files allx", Command{Kind: CmdFiles, Text: "allx"}, ""},
 
 		{"/who", Command{Kind: CmdWho}, ""},
 		{"/who go", Command{Kind: CmdWho, Channel: "#go"}, ""},

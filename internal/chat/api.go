@@ -130,6 +130,11 @@ type Backend interface {
 	// model.Cursor order (see store.Messages for semantics of before; zero
 	// = latest).
 	History(buffer string, limit int, before model.Cursor) ([]model.Message, error)
+	// Files returns the cached file messages (kind file, with a FileRef) of
+	// buffer, or of every buffer when buffer is "": grouped by buffer, each
+	// oldest→newest in model.Cursor order. Deleted messages are not
+	// included.
+	Files(buffer string) ([]model.Message, error)
 	// Who lists nicks known to be in a channel (topic peers), "nick·abcd".
 	Who(channel string) []string
 	// NickOf returns the display nick for a peer id.

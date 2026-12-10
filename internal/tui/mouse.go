@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"fmt"
+
 	tea "github.com/charmbracelet/bubbletea"
 )
 
@@ -60,7 +62,15 @@ func (m *Model) handleMouse(ev tea.MouseMsg) tea.Cmd {
 				return m.acceptInvite(it)
 			}
 			if it != nil && it.file != nil {
-				return m.clickFile(m.current(), it.file)
+				b := it.fileBuf // a /files row: the file may be of another buffer
+				if b == nil {
+					b = m.current()
+				}
+				if it.file.deleted {
+					m.addLine(m.current().name, itemError, fmt.Sprintf("file %d was deleted by its author", it.file.num))
+					return nil
+				}
+				return m.clickFile(b, it.file)
 			}
 		}
 	}

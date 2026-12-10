@@ -165,7 +165,7 @@ Payload по `/meshirc/dm/1.0.0` = JSON `model.Body` (kind text/action/invite).
 ```
 /join #chan [secret] | /join meshirc://...   /create #chan     /part [#chan]
 /nick name   /msg nick text   /me text   /invite nick [#chan]  /link [#chan]
-/share путь...   /get [N|cid|префикс] [dir]   /open [N]   /files
+/share путь...   /get [N|cid|префикс] [dir]   /open [N]   /files [all] [часть имени]
 /who   /peers   /id   /accept [#chan]   /help   /quit
 /delete [n]  /rekey [#chan] [ник…]
 ```
@@ -176,6 +176,17 @@ Payload по `/meshirc/dm/1.0.0` = JSON `model.Body` (kind text/action/invite).
 
 Файлы в буфере нумеруются по порядку появления в сессии (`[3] report.pdf  2.1 MiB`);
 номера не сдвигаются при догрузке старой истории (старые файлы получают следующие номера).
+`/files` берёт файлы буфера за всю историю из локальной базы (`Backend.Files` →
+`store.Files`: `file_cid IS NOT NULL AND kind = file`, порядок (clock, ts, id)); ещё не
+показанные получают следующие свободные номера, так что `/get N`/`/open N` работают и для них.
+Строка: `[N] имя  размер  from ник·abcd  дата  состояние` (не скачан / downloading N% /
+saved путь / shared from путь); удалённый автором файл с уже выданным номером — `[N] deleted by
+its author`, без номера не показывается. `/files all` — то же для всех буферов, сгруппировано
+(«files in #chan:», строки `#chan [N] …`); номера регистрируются в своих буферах (для не открытых
+буферов — во «отсоединённых», которые становятся настоящими при открытии). `/get N` работает в
+буфере файла (подсказка в заголовке группы), щелчок по строке списка — откуда угодно.
+`/files текст` и `/files all текст` — фильтр по имени без учёта регистра. В статус-буфере `/files`
+= `/files all`.
 Состояние файла (не скачан / NN% / сохранён / ошибка) показывается в его строке — по
 структурированным `Event.Xfer` (`chat.Transfer`). Клик по строке файла скачивает его,
 по скачанному — открывает системной программой (`open` / `xdg-open` / `rundll32`).
