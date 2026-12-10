@@ -29,6 +29,7 @@ import (
 //	ID <id card>                        at startup and for /id
 //	NICK <nick>                         at startup and on change
 //	MSG <buffer> <nick·abcd>: <text>
+//	BLOCK <buffer> <nick·abcd> <n>      a block, then n lines "| <line>" (headless_art.go)
 //	ACTION <buffer> <nick·abcd> <text>
 //	FILE <buffer> <name> <size> <cid> <nick·abcd>   (name quoted if needed)
 //	INVITE <buffer> <nick·abcd> <link>
@@ -55,14 +56,15 @@ import (
 //	PONG <peerID> <ms> direct|relayed   /ping; "NOTICE * connecting to …" first if needed
 //	FOUND <channel|*> <n>               /retry: distinct peers found
 //	SET <key> <value>                   /set (one line per setting without a key)
+//	ART <name> builtin|own|override [path]   /art (headless_art.go)
 //	WHOIS / IGNORED / NOTIFY            see headless_peers.go
 //	DELETED <buffer> <id> <nick·abcd>   a message was retracted by its author (/delete)
 //	REKEY <channel> <epoch> sent=<ids> removed=<ids> nokey=<ids>   /rekey (comma-separated lists)
 //	EVENT <type> <buffer> <text>        any other event (fallback)
 //
 // Stdin EOF or /quit shuts down.
-func runHeadless(ctx context.Context, c *chat.Client, n *node.Node, in io.Reader, out io.Writer) error {
-	h := &headless{c: c, n: n, out: out}
+func runHeadless(ctx context.Context, c *chat.Client, n *node.Node, artDir string, in io.Reader, out io.Writer) error {
+	h := &headless{c: c, n: n, out: out, artDir: artDir}
 	h.printf("SELF %s", c.SelfID())
 	for _, a := range n.Addrs() {
 		h.printf("ADDR %s", a)
@@ -112,9 +114,10 @@ loop:
 }
 
 type headless struct {
-	c   *chat.Client
-	n   *node.Node
-	cur string
+	c      *chat.Client
+	n      *node.Node
+	cur    string
+	artDir string // /art folder ("" = art.DefaultDir())
 
 	mu  sync.Mutex
 	out io.Writer
@@ -333,7 +336,7 @@ func (h *headless) exec(ctx context.Context, line string) error {
 		}
 		h.printf("CONNECTED %d %s", len(ps), strings.Join(ids, " "))
 	case tui.CmdHelp:
-		h.printf("OK commands: /join /create /part /nick /msg /query /close /me /topic /invite /link /share /get /files /delete /rekey /whois /ignore /unignore /notify /away /back /ping /retry /set /who /peers /id /buffer /history /quit")
+		h.printf("OK commands: /join /create /part /nick /msg /query /close /me /topic /invite /link /share /get /files /delete /rekey /whois /ignore /unignore /notify /away /back /ping /retry /set /art /who /peers /id /buffer /history /quit")
 	case tui.CmdDelete:
 		if err := needBuf(); err != nil {
 			return err
@@ -345,7 +348,7 @@ func (h *headless) exec(ctx context.Context, line string) error {
 		n := cmd.N
 		for i := len(msgs) - 1; i >= 0; i-- {
 			m := msgs[i]
-			if !m.Mine || (m.Kind != model.KindText && m.Kind != model.KindAction && m.Kind != model.KindFile) {
+			if !m.Mine || (m.Kind != model.KindText && m.Kind != model.KindAction && m.Kind != model.KindFile && m.Kind != model.KindBlock) {
 				continue
 			}
 			if n--; n == 0 {
@@ -366,6 +369,8 @@ func (h *headless) exec(ctx context.Context, line string) error {
 			strings.Join(res.Sent, ","), strings.Join(res.Removed, ","), strings.Join(res.NoKey, ","))
 	case tui.CmdTopic, tui.CmdQuery, tui.CmdClose:
 		return h.topicCmd(cctx, cmd)
+	case tui.CmdArt:
+		return h.artCmd(cctx, cmd)
 	case tui.CmdQuit:
 		return errQuit
 	case tui.CmdAway, tui.CmdPing, tui.CmdRetry, tui.CmdSet:
@@ -478,6 +483,8 @@ func formatEvent(ev chat.Event) string {
 				return fmt.Sprintf("FILE %s ? 0 ? %s", buf, who(m))
 			}
 			return fmt.Sprintf("FILE %s %s %d %s %s", buf, quoteIfNeeded(m.File.Name), m.File.Size, m.File.CID, who(m))
+		case model.KindBlock:
+			return formatBlock(buf, m)
 		case model.KindInvite:
 			return fmt.Sprintf("INVITE %s %s %s", buf, who(m), escape(m.Text))
 		case model.KindTopic:

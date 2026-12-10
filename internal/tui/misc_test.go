@@ -139,7 +139,7 @@ func TestSetCommand(t *testing.T) {
 		}
 	}
 	enter(m, "/set colour red")
-	if txt := bufText(m, m.current()); !strings.Contains(txt, `unknown setting "colour" (known: highlight, bell, downloads, autofetch)`) {
+	if txt := bufText(m, m.current()); !strings.Contains(txt, `unknown setting "colour" (known: highlight, bell, downloads, autofetch, art)`) {
 		t.Fatal(txt)
 	}
 	enter(m, "/set bell maybe")

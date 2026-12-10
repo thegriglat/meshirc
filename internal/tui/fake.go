@@ -289,6 +289,13 @@ func (f *FakeBackend) IDCard() string {
 func (f *FakeBackend) Send(ctx context.Context, buffer, kind, text string) error {
 	f.mu.Lock()
 	f.record("Send %s %s %s", buffer, kind, text)
+	if kind == model.KindBlock {
+		var err error
+		if text, err = model.CheckBlock(text); err != nil {
+			f.mu.Unlock()
+			return err
+		}
+	}
 	if strings.HasPrefix(buffer, "#") {
 		if _, ok := f.channels[buffer]; !ok {
 			f.mu.Unlock()

@@ -36,6 +36,7 @@ The nick is saved and reused on the next start. Data lives in `~/.local/share/me
 | `--no-mdns` | off | disable LAN discovery |
 | `--no-dht` | off | disable the public DHT (no internet discovery) |
 | `--headless` | off | no UI: commands on stdin, events on stdout |
+| `--art-dir dir` | `<config>/meshirc/art` | folder of your `/art` files (see below) |
 | `--version` | — | print the version and exit |
 
 Peers are found through the public IPFS DHT (usually 20–40 s) and mDNS on the LAN. The channel
@@ -93,6 +94,10 @@ and paths. `/help` prints the same list.
 | `/get [N\|cid] [dir]` | download file N of this buffer (default: the newest) |
 | `/open [N]` | open file N with its program (downloads it first) |
 | `/files [all] [text]` | list files of this buffer (`all`: every buffer), filtered by name |
+| **Fun** | |
+| `/art name [args…]` | send an art (a text file) as a block; `{me}`, `{1}`… are filled in |
+| `/art` | list the arts and where your own go |
+| `/art --init` | copy the built-in arts into your art folder |
 | **Settings and view** | |
 | `/set [key [value]]` | show or change settings (see below) |
 | `/notify [#chan\|buffer] [all\|mentions\|none]` | how loud a buffer is; no level: show it |
@@ -114,7 +119,7 @@ and paths. `/help` prints the same list.
 | PgUp / PgDn | scroll (PgUp at the top loads older history) |
 | End or Ctrl+End | back to the bottom |
 | Up / Down | input history |
-| Tab | complete `/commands`, `#channels`, nicks and `/share` paths |
+| Tab | complete `/commands`, `#channels`, nicks, `/share` paths and `/art` names |
 | `/` at line start, `:` at word start | command popup, emoticon picker (Up/Down, Tab/Enter, Esc) |
 | F2 | show or hide the member list |
 | Ctrl+C | quit |
@@ -122,7 +127,9 @@ and paths. `/help` prints the same list.
 Mouse: click a buffer to switch, an invite to accept it, a `#channel` to go there, a file line
 to download (click again to open), "new below" to jump down, a member to message them. The
 wheel scrolls. Hold Shift while dragging to select text. Pasting or dropping file paths into an
-empty input asks "share … to #chan? Enter - yes, Esc - no".
+empty input asks "share … to #chan? Enter - yes, Esc - no". Pasting several lines asks
+"send 12 lines as a block? Enter - yes, Esc - no" (Esc pastes them as one line). Click a folded
+block's "[+N lines — click to expand]" row to unfold it.
 
 ## Settings
 
@@ -134,6 +141,38 @@ empty input asks "share … to #chan? Enter - yes, Esc - no".
 | `bell` | `on`/`off`: terminal bell on mentions and DMs you are not looking at | `off` |
 | `downloads` | default directory for `/get` (`--downloads` wins if given) | `~/Downloads/meshirc` |
 | `autofetch` | fetch files shared in your channels up to this size, MB (`0` = off) | `50` |
+| `art` | blocks: `on` (in full), `collapsed` (longer than 8 lines folded) or `off` (one line) | `collapsed` |
+
+## Blocks and /art
+
+A block is a multi-line message shown exactly as typed: no word wrap, no link or code markup,
+one row per line under the nick column. Lines wider than the pane are cut with a dim `>`.
+Limits: 40 lines of 120 columns; tabs become spaces (stops every 8 columns), control characters
+are dropped. A block comes from a multi-line paste or from `/art`.
+
+`/art name [args…]` sends a text file as a block. Your files live in the art folder, one art
+per `name.txt` (names: `a-z`, `0-9`, `_`, `-`); a file replaces the built-in art of the same name.
+
+| OS | Art folder (`--art-dir` overrides) |
+|---|---|
+| Linux | `$XDG_CONFIG_HOME/meshirc/art`, else `~/.config/meshirc/art` |
+| macOS | `~/Library/Application Support/meshirc/art` |
+| Windows | `%AppData%\meshirc\art` |
+
+`/art` lists the arts and shows the folder; `/art --init` copies the built-in arts there without
+overwriting anything. In a file, `{me}` is your nick, `{1}`, `{2}`… are the command arguments
+(too few is an error that says how many are needed), `{{` and `}}` are literal braces.
+Example, `slap.txt`:
+
+```
+{me} slaps {1} around a bit with a large trout
+```
+
+`/art slap bob` sends `alice slaps bob around a bit with a large trout`. Non-ASCII art works, but
+you get a warning: some terminals (the Windows console) show boxes instead.
+
+Ready-made art can be found, for example, at https://www.asciiart.eu — follow the authors' terms
+and keep their signatures — and dropped into your art folder.
 
 ## Security notes
 
@@ -167,6 +206,9 @@ SELF 12D3KooW…
 JOINED #friends
 MSG #friends alice·a11c: hi there
 FILE #friends report.pdf 2154321 bafy… bob·9f2c
+BLOCK #friends bob·9f2c 2
+| ( o.o )
+|  > ^ <
 ```
 
 Run a bot with its own data directory (`--data ~/.mybot --nick bot`) and invite it like a person.

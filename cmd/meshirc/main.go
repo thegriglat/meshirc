@@ -44,6 +44,7 @@ type config struct {
 	connect   multiFlag
 	downloads string
 	headless  bool
+	artDir    string
 
 	downloadsSet bool // --downloads was given: it beats /set downloads
 }
@@ -59,6 +60,7 @@ func main() {
 	flag.Var(&cfg.connect, "connect", "multiaddr or peer ID to connect to at startup (repeatable)")
 	flag.StringVar(&cfg.downloads, "downloads", defaultDownloads(), "default directory for /get (overrides /set downloads)")
 	flag.BoolVar(&cfg.headless, "headless", false, "no TUI: commands on stdin, events on stdout")
+	flag.StringVar(&cfg.artDir, "art-dir", "", "folder of your /art files (default: <config dir>/meshirc/art)")
 	flag.BoolVar(&showVersion, "version", false, "print version and exit")
 	flag.Parse()
 	flag.Visit(func(f *flag.Flag) { cfg.downloadsSet = cfg.downloadsSet || f.Name == "downloads" })
@@ -165,13 +167,13 @@ func run(cfg config) error {
 	}
 
 	if cfg.headless {
-		return runHeadless(ctx, client, n, os.Stdin, os.Stdout)
+		return runHeadless(ctx, client, n, cfg.artDir, os.Stdin, os.Stdout)
 	}
 	go func() {
 		<-ctx.Done()
 		client.Close() // makes the TUI quit
 	}()
-	return tui.Run(client)
+	return tui.RunWith(client, tui.Options{ArtDir: cfg.artDir})
 }
 
 // pickNick returns the nick to pass to chat.New: the flag, else "" when one

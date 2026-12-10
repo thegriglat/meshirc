@@ -11,8 +11,8 @@ import (
 )
 
 // User settings (/set). They live in the store under settingPrefix+key and
-// survive restarts. downloads and autofetch are applied here; highlight and
-// bell are only stored for the UI.
+// survive restarts. downloads and autofetch are applied here; highlight,
+// bell and art are only stored for the UI.
 const (
 	// SettingHighlight: comma-separated words or phrases highlighted like
 	// the own nick.
@@ -25,6 +25,9 @@ const (
 	SettingDownloads = "downloads"
 	// SettingAutofetch: auto-fetch limit in MiB, 0 = off.
 	SettingAutofetch = "autofetch"
+	// SettingArt: how the UI shows blocks (model.KindBlock): "on" in
+	// full, "collapsed" (default) long ones folded, "off" as one line.
+	SettingArt = "art"
 )
 
 const settingPrefix = "set/"
@@ -41,11 +44,12 @@ var settingDescs = map[string]string{
 	SettingBell:      "terminal bell on mentions and DMs you are not looking at (on/off)",
 	SettingDownloads: "default directory for /get",
 	SettingAutofetch: "fetch files shared in your channels up to this size, MB (0 = off)",
+	SettingArt:       "blocks (/art, multi-line pastes): on, collapsed (long ones folded) or off",
 }
 
 // SettingKeys lists the setting keys in display order.
 func SettingKeys() []string {
-	return []string{SettingHighlight, SettingBell, SettingDownloads, SettingAutofetch}
+	return []string{SettingHighlight, SettingBell, SettingDownloads, SettingAutofetch, SettingArt}
 }
 
 // SettingDesc returns the one-line description of a setting key.
@@ -126,6 +130,12 @@ func NormalizeSetting(key, value string) (string, error) {
 			return "", fmt.Errorf("autofetch: want a size in MB from 0 (off) to %d, not %q", maxAutofetchMB, value)
 		}
 		return strconv.Itoa(n), nil
+	case SettingArt:
+		switch v := strings.ToLower(value); v {
+		case "on", "collapsed", "off":
+			return v, nil
+		}
+		return "", fmt.Errorf("art: want on, collapsed or off, not %q", value)
 	}
 	return value, nil
 }
@@ -161,6 +171,8 @@ func (c *Client) settingDefault(key string) string {
 	switch key {
 	case SettingBell:
 		return "off"
+	case SettingArt:
+		return "collapsed"
 	case SettingDownloads:
 		return c.opts.DownloadDir
 	case SettingAutofetch:

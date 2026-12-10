@@ -17,6 +17,10 @@ const (
 	// KindRekey: channel key rotation, see Body.Rekey. Cached as a message
 	// whose Text is a locally made description.
 	KindRekey = "rekey"
+	// KindBlock: preformatted multi-line text (ASCII art), see block.go.
+	// A kind of its own rather than a flag on text: clients that do not
+	// know it drop it instead of showing the lines glued into one.
+	KindBlock = "block"
 	// KindDeleted is never sent: a cached message whose author retracted it
 	// (tombstone) becomes a placeholder of this kind, without text or file.
 	KindDeleted = "deleted"

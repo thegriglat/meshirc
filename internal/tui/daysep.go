@@ -73,6 +73,9 @@ func (m *Model) timelineRows(b *buffer, w int) ([]string, []*item) {
 			prevDay = dayKey(it.ts)
 		}
 		last := it
+		if it.isBlock() {
+			it.syncBlock(m.artMode)
+		}
 		if n := presenceRun(b.items[i:], mark); n > 1 {
 			last = b.items[i+n-1]
 			add(it, presenceItem(b.items[i:i+n]).render(w, m.nick))

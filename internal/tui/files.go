@@ -523,6 +523,11 @@ type shareAsk struct {
 	buffer string   // where they go
 	asText bool     // not a channel: the question is whether to send the line as text
 	prompt string
+
+	// block: a multi-line paste waiting to be sent as a block (block.go);
+	// paste is the key message to replay into the input on Esc.
+	block string
+	paste tea.KeyMsg
 }
 
 // askShare turns an input line that is all paths into a question.
@@ -565,6 +570,9 @@ func (m *Model) askShare(line string, paths []string) {
 func (m *Model) answerShare(yes bool) tea.Cmd {
 	a := m.ask
 	m.ask = nil
+	if a.block != "" {
+		return m.answerBlock(a, yes)
+	}
 	if !yes {
 		m.input.SetValue(a.line)
 		m.input.CursorEnd()

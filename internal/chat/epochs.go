@@ -472,7 +472,7 @@ func (c *Client) Delete(ctx context.Context, buffer, id string) error {
 		return errors.New("you can only delete your own messages")
 	}
 	switch m.Kind {
-	case model.KindText, model.KindAction, model.KindFile:
+	case model.KindText, model.KindAction, model.KindFile, model.KindBlock:
 	default:
 		// A rekey carries keys others still need.
 		return fmt.Errorf("messages of kind %q cannot be deleted", m.Kind)

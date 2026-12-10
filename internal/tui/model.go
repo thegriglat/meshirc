@@ -100,7 +100,9 @@ type Model struct {
 	listen        bool            // arm the event listener (false in tests)
 	pendingSwitch map[string]bool // channels the user asked to join
 	pendingLink   bool            // /join <link> in flight: focus next EvJoined
-	ask           *shareAsk       // dropped files waiting for Enter/Esc
+	ask           *shareAsk       // dropped files or a multi-line paste waiting for Enter/Esc
+	artMode       artMode         // how blocks show (block.go; /set art)
+	artDir        string          // the user's /art folder (artcmd.go)
 	declined      string          // the line whose share was declined: Enter sends it as text
 	quitting      bool
 
@@ -588,6 +590,9 @@ func (m *Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 	}
+	if k.Paste && m.pasteBlock(k) {
+		return m, nil
+	}
 	if cmd, ok := m.navKey(k); ok {
 		return m, cmd
 	}
@@ -1048,6 +1053,9 @@ func (m *Model) execute(c Command) tea.Cmd {
 
 	case CmdDelete, CmdRekey:
 		return m.executeModeration(c)
+
+	case CmdArt:
+		return m.executeArt(c)
 
 	case CmdBuffer:
 		return m.executeBuffer(c)

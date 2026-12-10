@@ -35,6 +35,7 @@ func main() {
 	// start like a real node: DHT bootstrapping, channels searching for
 	// peers, then alice and bob are found
 	fb.SimulateDiscovery(*every)
+	fb.AddDemoBlock() // ASCII art, folded: click to expand
 	fb.Simulate(*every)
 	if err := tui.Run(fb); err != nil {
 		fmt.Fprintln(os.Stderr, "demo:", err)

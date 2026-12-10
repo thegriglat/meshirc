@@ -531,6 +531,11 @@ func (ch *channel) handleEntry(e *mlog.Entry) []*mlog.Entry {
 	switch b.Kind {
 	case model.KindText, model.KindAction:
 		b.File, b.Rekey = nil, nil
+	case model.KindBlock:
+		if b.Text = receivedBlock(b.Text); b.Text == "" {
+			return nil
+		}
+		b.File, b.Rekey = nil, nil
 	case model.KindFile:
 		if b.File == nil || b.File.CID == "" {
 			return nil

@@ -46,6 +46,7 @@ const (
 	CmdTopic   // Text: new topic ("" = show the current one); Clear: remove the topic
 	CmdClose   // Target: buffer to close ("" = current one)
 	CmdQuery   // Target: nick, nick·abcd or peer ID whose DM buffer to open
+	CmdArt     // Text: the arguments ("" = list, "--init", "name [args…]")
 )
 
 // Command is the result of parsing one input line. Only the fields relevant
@@ -293,6 +294,8 @@ func ParseCommand(line string) (Command, error) {
 		return Command{Kind: CmdQuit}, nil
 	case "clear":
 		return Command{Kind: CmdClear}, nil
+	case "art":
+		return Command{Kind: CmdArt, Text: strings.TrimSpace(rest)}, nil
 	case "buffer":
 		if len(args) != 1 {
 			return Command{}, usage("/buffer N|name")

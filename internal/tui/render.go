@@ -60,6 +60,10 @@ func (it *item) render(w int, ownNick string) []string {
 		it.cache, it.cacheW, it.cacheNick = renderLink(it.text, w), w, ownNick
 		return it.cache
 	}
+	if it.isBlock() {
+		it.cache, it.cacheW, it.cacheNick, it.layout = it.renderBlock(w), w, ownNick, nil
+		return it.cache
+	}
 	aligned := w >= alignMinW
 	maxNick := 0
 	if aligned {

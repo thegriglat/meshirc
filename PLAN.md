@@ -162,9 +162,28 @@ internal/tui     bubbletea UI поверх chat.Backend
 - `Rendezvous(Topic, ChannelKeys.Rendezvous)` пока канал открыт (точки встречи текущих и прошлых суток, ротация без перезапуска); при входе по ссылке
   дополнительно `Connect(inviter)`.
 
+### Блоки (`/art`, многострочная вставка)
+
+Блок — `model.Body{Kind: "block", Text: строки через "\n"}`, в каналах (запись журнала) и в личке.
+Отдельный kind, а не флаг у text: старые клиенты молча отбрасывают неизвестный kind вместо того,
+чтобы склеить строки в одну. Нормализация (`model.NormalizeBlock`): CRLF/CR → LF, табы → пробелы
+до позиций, кратных 8, вырезаются управляющие символы (кроме `\n`), bidi-override и битый UTF-8,
+хвостовые пробелы строк, пустые строки в начале и в конце. Лимиты: ≤ 40 строк, ≤ 120 колонок
+(кодовых точек) в строке. Отправитель (`chat.Send` → `model.CheckBlock`) отказывает, получатель
+(канал и DM, `model.ClipBlock`) обрезает; пустой блок отбрасывается. Удаляется `/delete` как
+обычное сообщение. TUI рисует строки как есть под колонкой ников, широкие режет с `>`, блоки длиннее
+8 строк сворачивает (`/set art on|collapsed|off`, `chat.SettingArt`, по умолчанию collapsed).
+Headless: `BLOCK <buffer> <nick·abcd> <n>` и n строк `| <строка>`.
+
+Арты (`internal/art`): встроенный набор `internal/art/stock/*.txt` (go:embed) + папка пользователя
+`<os.UserConfigDir()>/meshirc/art/<имя>.txt` (или `--art-dir`), свой файл перекрывает встроенный.
+Имя — `[a-z0-9_-]{1,64}` (path traversal невозможен), файл ≤ 64 КиБ. Подстановки `art.Expand`:
+`{me}`, `{1}`…`{99}`, `{{`/`}}`; прочее в скобках остаётся как есть. `/art --init` копирует
+встроенные, не перезаписывая. Встраиваются только арты без чужих прав (свои работы).
+
 ## DM (реализует chat)
 
-Payload по `/meshirc/dm/1.0.0` = JSON `model.Body` (kind text/action/invite).
+Payload по `/meshirc/dm/1.0.0` = JSON `model.Body` (kind text/action/invite/block).
 Сохраняется в store с `Buffer = "@<peerID>"`, ID = случайный.
 
 ## Раздача ключа канала через age (фаза 2)
@@ -200,6 +219,7 @@ Payload по `/meshirc/dm/1.0.0` = JSON `model.Body` (kind text/action/invite).
 /share путь...   /get [N|cid] [dir]   /open [N]   /files [all] [часть имени]
 /whois ник   /ignore [ник]   /unignore ник   /notify [#chan|буфер] [all|mentions|none]
 /away [текст]   /back   /ping [ник]   /retry [#chan]   /set [ключ [значение]]
+/art [имя [аргументы…]] | /art --init
 /buffer N|имя (/N)   /clear   /help   /quit
 ```
 

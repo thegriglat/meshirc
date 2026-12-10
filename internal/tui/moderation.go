@@ -83,7 +83,7 @@ func (b *buffer) ownMessage(n int) *item {
 			continue
 		}
 		switch it.msg.Kind {
-		case model.KindText, model.KindAction, model.KindFile:
+		case model.KindText, model.KindAction, model.KindFile, model.KindBlock:
 		default:
 			continue
 		}

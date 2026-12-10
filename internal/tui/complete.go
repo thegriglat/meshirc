@@ -32,6 +32,8 @@ func (m *Model) completeCmdChan(val []rune, pos int) bool {
 		if len(cands) == 0 {
 			return false
 		}
+	case m.argKindAt(val, start) == argArt:
+		cands = m.artCands(word)
 	default:
 		return false
 	}
@@ -71,14 +73,22 @@ func (m *Model) chanCands(prefix string) []string {
 // chanArgAt reports whether the word starting at start is the first
 // argument of a command that takes a channel there.
 func (m *Model) chanArgAt(val []rune, start int) bool {
+	return m.argKindAt(val, start) == argChan
+}
+
+// argKindAt is the argKind of the word starting at start when it is the
+// first argument of a command; argOther otherwise.
+func (m *Model) argKindAt(val []rune, start int) argKind {
 	head := string(val[:start])
 	if !strings.HasPrefix(head, "/") {
-		return false
+		return argOther
 	}
 	f := strings.Fields(head)
 	if len(f) != 1 || !strings.HasSuffix(head, " ") {
-		return false
+		return argOther
 	}
-	c := lookupCmd(strings.ToLower(f[0][1:]))
-	return c != nil && c.arg == argChan
+	if c := lookupCmd(strings.ToLower(f[0][1:])); c != nil {
+		return c.arg
+	}
+	return argOther
 }

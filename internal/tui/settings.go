@@ -1,7 +1,7 @@
 package tui
 
-// /set and the settings the UI applies itself: highlight words and the
-// terminal bell.
+// /set and the settings the UI applies itself: highlight words, the
+// terminal bell and the art mode (block.go).
 
 import (
 	"context"
@@ -18,7 +18,7 @@ var bellOut io.Writer = os.Stdout
 
 // loadSettings reads the UI settings from the backend (memory only).
 func (m *Model) loadSettings() {
-	for _, k := range []string{chat.SettingHighlight, chat.SettingBell} {
+	for _, k := range []string{chat.SettingHighlight, chat.SettingBell, chat.SettingArt} {
 		if v, err := m.b.Setting(k); err == nil {
 			m.applySetting(k, v)
 		}
@@ -32,6 +32,8 @@ func (m *Model) applySetting(key, value string) {
 		m.misc.highlight = chat.HighlightWords(value)
 	case chat.SettingBell:
 		m.misc.bell = value == "on"
+	case chat.SettingArt:
+		_ = m.setArtMode(value) // validated by the backend
 	}
 }
 

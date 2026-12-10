@@ -42,7 +42,14 @@ func (c *Client) Send(ctx context.Context, buffer, kind, text string) error {
 	if kind == "" {
 		kind = model.KindText
 	}
-	if kind != model.KindText && kind != model.KindAction {
+	switch kind {
+	case model.KindText, model.KindAction:
+	case model.KindBlock:
+		var err error
+		if text, err = prepareBlock(text); err != nil {
+			return err
+		}
+	default:
 		return fmt.Errorf("cannot send messages of kind %q", kind)
 	}
 	if err := validText(text); err != nil {
@@ -158,7 +165,7 @@ func (c *Client) handleDM(m node.DirectMsg) {
 		return
 	}
 	switch b.Kind {
-	case model.KindText, model.KindAction, model.KindInvite:
+	case model.KindText, model.KindAction, model.KindInvite, model.KindBlock:
 	case model.KindAway:
 		c.handleAwayDM(m.From, b)
 		return
@@ -168,6 +175,11 @@ func (c *Client) handleDM(m node.DirectMsg) {
 	}
 	if len(b.Text) > MaxTextLen || !utf8.ValidString(b.Text) {
 		return
+	}
+	if b.Kind == model.KindBlock {
+		if b.Text = receivedBlock(b.Text); b.Text == "" {
+			return
+		}
 	}
 	from := m.From.String()
 	if c.isIgnored(from) {

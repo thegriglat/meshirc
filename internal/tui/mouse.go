@@ -56,6 +56,10 @@ func (m *Model) handleMouse(ev tea.MouseMsg) tea.Cmd {
 		if l.inTimeline(ev.X, ev.Y) {
 			w := m.timelineWindow(l)
 			it := w.itemAt(l, ev.Y)
+			if it.isBlock() {
+				m.clickBlock(w, l, ev.Y, it)
+				return nil
+			}
 			if u := w.urlAt(l, ev.X, ev.Y); u != "" {
 				return m.clickURL(u)
 			}

@@ -126,6 +126,8 @@ func (f *FakeBackend) Setting(key string) (string, error) {
 	switch key {
 	case chat.SettingBell:
 		return "off", nil
+	case chat.SettingArt:
+		return "collapsed", nil
 	case chat.SettingAutofetch:
 		return "50", nil
 	case chat.SettingDownloads:

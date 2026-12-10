@@ -22,6 +22,7 @@ type argKind int
 const (
 	argOther argKind = iota
 	argChan          // a channel: "ra" completes to "#random"
+	argArt           // an art name (artcmd.go)
 )
 
 // cmdSpec describes a command.
@@ -71,6 +72,10 @@ var commands = []cmdSpec{
 	{name: "peers", bare: true, forms: []cmdForm{{"", "show meshirc peers and the DHT state"}}},
 	{name: "members", aliases: []string{"nicks"}, bare: true, forms: []cmdForm{{"", "show or hide the member list of channels (also F2)"}}},
 	{name: "buffer", aliases: []string{"buf"}, arg: argChan, forms: []cmdForm{{"N|name", "go to buffer N or by name; /N (e.g. /2) also works"}}},
+	{name: "art", bare: true, arg: argArt, forms: []cmdForm{
+		{"name [args…]", "send an art (a text file) as a block; {me}, {1}… are filled in"},
+		{"", "list the arts and where your own go"},
+		{"--init", "copy the built-in arts into your art folder"}}},
 	{name: "clear", bare: true, forms: []cmdForm{{"", "clear this buffer's timeline"}}},
 	{name: "help", aliases: []string{"h", "?"}, bare: true, forms: []cmdForm{{"", "show this help"}}},
 	{name: "quit", aliases: []string{"exit", "q"}, bare: true, forms: []cmdForm{{"", "quit meshirc"}}},

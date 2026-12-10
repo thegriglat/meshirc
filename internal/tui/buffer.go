@@ -37,6 +37,7 @@ type item struct {
 	fileBuf   *buffer    // a /files row: the buffer file belongs to (may be another one)
 	fileTag   bool       // a /files all row: starts with the buffer title
 	summary   *item      // presence.go: the summary of the run this notice starts
+	blk       *blockView // KindBlock: lines and fold state (block.go)
 	pending   bool       // own channel message sent while nobody was there (netstatus.go)
 
 	// render cache

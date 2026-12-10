@@ -126,7 +126,10 @@ type Backend interface {
 	// IDCard returns the own ID card: meshirc://id/<peerID>?age=<age1…>.
 	IDCard() string
 
-	// Send sends text (kind text or action) to a buffer (#chan or @peer).
+	// Send sends text (kind text, action or block) to a buffer (#chan or
+	// @peer). A block is normalized and checked against the block limits
+	// (model.CheckBlock) first; the echoed message carries the normalized
+	// text.
 	Send(ctx context.Context, buffer, kind, text string) error
 	// Msg sends a DM to a nick or peer ID; returns the DM buffer name.
 	Msg(ctx context.Context, target, text string) (buffer string, err error)
