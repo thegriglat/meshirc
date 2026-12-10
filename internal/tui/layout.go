@@ -8,6 +8,7 @@ const (
 	headerMinTerm  = 5  // hide the header bar below this terminal height
 	sidebarPrefix  = 3  // "▌1 " before a buffer title
 	badgeReserve   = 5  // room kept for an unread badge (" 99! ")
+	tagReserve     = 4  // room for a channel tag (" pub " / " hid ")
 )
 
 // layout is the screen geometry. View draws from it and mouse handling
@@ -73,7 +74,11 @@ func (m *Model) sidebarWidth() int {
 	}
 	w := 10
 	for _, b := range m.buffers {
-		if n := sidebarPrefix + lipgloss.Width(b.title) + badgeReserve; n > w {
+		n := sidebarPrefix + lipgloss.Width(b.title) + badgeReserve
+		if !b.isStatus() {
+			n += tagReserve
+		}
+		if n > w {
 			w = n
 		}
 	}

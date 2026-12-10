@@ -48,6 +48,8 @@ type buffer struct {
 	ids   map[string]bool
 	nicks map[string]bool // seen author nicks (completion)
 
+	public bool // channel without a secret (sidebar shows "pub")
+
 	unread    int
 	activity  bool // non-message lines arrived while not visible
 	highlight bool

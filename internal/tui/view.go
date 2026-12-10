@@ -82,6 +82,21 @@ func (m *Model) sidebarRows(l layout) []string {
 			}
 			right = []seg{{badge, bs}, {" ", lipgloss.NewStyle()}}
 		}
+		if !b.isStatus() {
+			// fixed column at the right edge (blank for DMs, so badges
+			// line up); the badge sits left of it
+			tag := seg{"     ", styleDim}
+			switch {
+			case b.public:
+				tag = seg{" pub ", styleTagPub}
+			case b.isChannel():
+				tag = seg{" hid ", styleDim}
+			}
+			if len(right) > 0 {
+				right = right[:len(right)-1]
+			}
+			right = append(right, tag)
+		}
 		title := lipgloss.NewStyle()
 		switch {
 		case idx == m.cur:

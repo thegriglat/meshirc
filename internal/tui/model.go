@@ -172,6 +172,16 @@ func (m *Model) find(name string) (int, *buffer) {
 	return -1, nil
 }
 
+// isPublic reports whether the joined channel name has no secret.
+func (m *Model) isPublic(name string) bool {
+	for _, c := range m.b.Channels() {
+		if c.Name == name {
+			return c.Secret == ""
+		}
+	}
+	return false
+}
+
 // ensure returns the buffer called name, creating it if needed. Channels are
 // kept before DMs in the sidebar.
 func (m *Model) ensure(name string) (*buffer, bool) {
@@ -183,6 +193,9 @@ func (m *Model) ensure(name string) (*buffer, bool) {
 		title = dmTitle(m.b.NickOf(name[1:]), name[1:])
 	}
 	nb := newBuffer(name, title)
+	if nb.isChannel() {
+		nb.public = m.isPublic(name)
+	}
 	pos := len(m.buffers)
 	if nb.isChannel() {
 		for i, b := range m.buffers {

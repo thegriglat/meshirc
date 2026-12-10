@@ -619,7 +619,7 @@ func TestInviteAddressedLinkShownInFull(t *testing.T) {
 		t.Fatalf("target mangled: %q", lb.target)
 	}
 	txt := bufText(m, m.current())
-	if !strings.Contains(txt, "only they can open it") {
+	if !strings.Contains(strings.Join(strings.Fields(strings.ReplaceAll(txt, "│", "")), " "), "only they can open it") {
 		t.Fatalf("no explanation:\n%s", txt)
 	}
 	linkRows(t, m, m.current(), link)

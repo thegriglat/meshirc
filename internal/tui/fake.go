@@ -444,7 +444,7 @@ func (f *FakeBackend) SetupDemo(n int) {
 	}
 	f.mu.Unlock()
 	_ = f.Join(context.Background(), "#demo", "")
-	_ = f.Join(context.Background(), "#random", "")
+	_ = f.Join(context.Background(), "#random", "demo-secret")
 	f.emit(chat.Event{Type: chat.EvPeers, Buffer: "", Count: 2})
 	f.emit(chat.Event{Type: chat.EvNotice, Text: "fake backend: no network, peers are simulated"})
 }
