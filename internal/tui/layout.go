@@ -41,6 +41,7 @@ type layout struct {
 
 	pop   pickerBox // emoticon popup over the timeline (picker.go)
 	cmd   cmdBox    // command popup or syntax hint (cmdpopup.go)
+	path  pathBox   // /share and /open path popup (pathpopup.go)
 	below belowBox  // "new below" badge (nav.go)
 }
 
@@ -70,7 +71,8 @@ func (m *Model) layout() layout {
 	l.tlW = max(l.w-l.tlX-l.memW, 1)
 	l.sideOff = max(min(m.sideOff, l.nBuf-l.sideH), 0)
 	l.pop = m.pickerGeometry(l)
-	l.cmd = m.cmdGeometry(l)
+	l.path = m.pathGeometry(l)
+	l.cmd = m.cmdGeometry(l) // after path: the path popup replaces the hint
 	l.below = m.belowGeometry(l)
 	return l
 }

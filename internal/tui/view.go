@@ -25,6 +25,7 @@ func (m *Model) View() string {
 	rows = m.drawBelow(l, rows)
 	rows = m.drawPicker(l, rows)
 	rows = m.drawCmdPopup(l, rows)
+	rows = m.drawPathPopup(l, rows)
 	side := m.sidebarRows(l)
 	bottom := func(y int, s string) string { // sidebar │ s, below the timeline
 		if l.sideW == 0 {

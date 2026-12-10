@@ -176,12 +176,22 @@ func shareArgs(rest string) []string {
 
 func isPathSep(c byte) bool { return c == '/' || (runtime.GOOS == "windows" && c == '\\') }
 
-// pathCompletions lists completions of the partial path value: full values
-// (the typed directory part kept as typed, ~ included), directories ending
-// in "/". Dot files are offered only when the typed name starts with ".".
-func pathCompletions(value string) (cands []string, dirs map[string]bool) {
+// pathEnt is a directory entry offered for a typed path.
+type pathEnt struct {
+	value string // dirPart + name, "/" appended for a directory
+	name  string // the entry name (no "/")
+	dir   bool
+}
+
+// listPathDir reads the directory of the partial path value (the part up
+// to the last separator, ~ expanded; "" = the current directory) and
+// returns the entries for which keep(name, base) holds, base being the
+// typed name after the separator. Dot files are offered only when base
+// starts with "."; at most maxPathCands entries are returned. One
+// ReadDir, no recursion.
+func listPathDir(value string, keep func(name, base string) bool) (base string, ents []pathEnt) {
 	if value == "~" {
-		return []string{"~/"}, map[string]bool{"~/": true}
+		return "", []pathEnt{{value: "~/", name: "~", dir: true}}
 	}
 	cut := -1
 	for i := len(value) - 1; i >= 0; i-- {
@@ -197,16 +207,14 @@ func pathCompletions(value string) (cands []string, dirs map[string]bool) {
 	}
 	entries, err := os.ReadDir(listDir)
 	if err != nil {
-		return nil, nil
+		return base, nil
 	}
-	fold := runtime.GOOS == "windows" || runtime.GOOS == "darwin"
-	dirs = map[string]bool{}
 	for _, e := range entries {
 		name := e.Name()
 		if strings.HasPrefix(name, ".") && !strings.HasPrefix(base, ".") {
 			continue
 		}
-		if !hasPrefix(name, base, fold) {
+		if !keep(name, base) {
 			continue
 		}
 		isDir := e.IsDir()
@@ -215,15 +223,33 @@ func pathCompletions(value string) (cands []string, dirs map[string]bool) {
 				isDir = fi.IsDir()
 			}
 		}
-		c := dirPart + name
+		pe := pathEnt{value: dirPart + name, name: name, dir: isDir}
 		if isDir {
-			c += "/"
-			dirs[c] = true
+			pe.value += "/"
 		}
-		cands = append(cands, c)
-		if len(cands) >= maxPathCands {
+		ents = append(ents, pe)
+		if len(ents) >= maxPathCands {
 			break
 		}
+	}
+	return base, ents
+}
+
+// pathCompletions lists completions of the partial path value: full values
+// (the typed directory part kept as typed, ~ included), directories ending
+// in "/". Dot files are offered only when the typed name starts with ".".
+func pathCompletions(value string) (cands []string, dirs map[string]bool) {
+	fold := runtime.GOOS == "windows" || runtime.GOOS == "darwin"
+	_, ents := listPathDir(value, func(name, base string) bool { return hasPrefix(name, base, fold) })
+	if len(ents) == 0 {
+		return nil, nil
+	}
+	dirs = map[string]bool{}
+	for _, e := range ents {
+		if e.dir {
+			dirs[e.value] = true
+		}
+		cands = append(cands, e.value)
 	}
 	sort.Strings(cands)
 	return cands, dirs

@@ -63,10 +63,10 @@ var commands = []cmdSpec{
 	{name: "accept", bare: true, arg: argChan, forms: []cmdForm{{"[#chan]", "accept the newest invite (or the one to #chan)"}}},
 	{name: "delete", aliases: []string{"del"}, bare: true, forms: []cmdForm{{"[n]", "delete your last (or n-th last) message here"}}},
 	{name: "rekey", bare: true, arg: argChan, forms: []cmdForm{{"[#chan] [nick…]", "new channel key; the listed members are left out"}}},
-	{name: "share", forms: []cmdForm{{"path...", "share files to the current channel (Tab completes, " +
-		"quote or \\-escape spaces); or drop files on the terminal"}}},
+	{name: "share", forms: []cmdForm{{"path...", "share files to the current channel (a popup lists the folder " +
+		"as you type; quote or \\-escape spaces); or drop files on the terminal"}}},
 	{name: "get", bare: true, forms: []cmdForm{{"[N|cid] [dir]", "download file N of this buffer (default: the newest)"}}},
-	{name: "open", bare: true, forms: []cmdForm{{"[N]", "open file N with its program (downloads it first)"}}},
+	{name: "open", bare: true, forms: []cmdForm{{"[N|path]", "open file N with its program (downloads it first), or a local file"}}},
 	{name: "files", bare: true, forms: []cmdForm{{"[all] [text]", "list files of this buffer (all: every buffer), filtered by name; click a line to get it"}}},
 	{name: "who", aliases: []string{"names"}, bare: true, arg: argChan, forms: []cmdForm{{"[#chan]", "list who is in a channel"}}},
 	{name: "peers", bare: true, forms: []cmdForm{{"", "show meshirc peers and the DHT state"}}},
