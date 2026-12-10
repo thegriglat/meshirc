@@ -471,6 +471,32 @@ func (f *FakeBackend) History(buffer string, limit int, before model.Cursor) ([]
 	return all, nil
 }
 
+// Files implements chat.Backend.
+func (f *FakeBackend) Files(buffer string) ([]model.Message, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	bufs := []string{buffer}
+	if buffer == "" {
+		bufs = bufs[:0]
+		for b := range f.msgs {
+			bufs = append(bufs, b)
+		}
+		sort.Strings(bufs)
+	}
+	var out []model.Message
+	for _, b := range bufs {
+		var ms []model.Message
+		for _, m := range f.msgs[b] {
+			if m.Kind == model.KindFile && m.File != nil && m.File.CID != "" {
+				ms = append(ms, m)
+			}
+		}
+		sort.SliceStable(ms, func(i, j int) bool { return ms[i].Cursor().Compare(ms[j].Cursor()) < 0 })
+		out = append(out, ms...)
+	}
+	return out, nil
+}
+
 // Who implements chat.Backend.
 func (f *FakeBackend) Who(channel string) []string {
 	f.mu.Lock()
@@ -543,6 +569,8 @@ var demoLines = []string{
 	"yes, larger files only on /get",
 	"this is a deliberately long line to show soft wrapping in the timeline: lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua",
 	"brb coffee",
+	"relay docs: https://docs.libp2p.io/concepts/nat/circuit-relay/ (the v2 part)",
+	"run `go run ./internal/tui/demo -every 1s` to see it move",
 }
 
 func randN(n int) int {

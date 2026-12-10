@@ -23,7 +23,9 @@ func (m *Model) View() string {
 	if l.statusY >= 0 {
 		rows = append(rows, m.statusBar())
 	}
+	rows = m.drawBelow(l, rows)
 	rows = m.drawPicker(l, rows)
+	rows = m.drawCmdPopup(l, rows)
 	if m.ask != nil {
 		rows = append(rows, fit(styleHighlight.Render(truncate(m.ask.prompt, l.w)), l.w))
 	} else {
@@ -168,8 +170,8 @@ func (m *Model) statusBar() string {
 	if b.loadingOlder {
 		right = append(right, seg{"loading history... ", styleDim})
 	}
-	if b.scroll > 0 {
-		right = append(right, seg{fmt.Sprintf(" -- %d more below -- ", b.scroll), lipgloss.NewStyle().Foreground(colHighlight).Bold(true)})
+	if m.nav.flash != "" {
+		right = append(right, seg{m.nav.flash + " ", styleDim})
 	}
 	return renderBar(m.width, styleBar, left, right)
 }

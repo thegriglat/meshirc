@@ -83,11 +83,14 @@ type Model struct {
 	histIdx int
 	draft   string
 	comp    completion
-	emo     picker // emoticon popup (picker.go)
+	emo     picker   // emoticon popup (picker.go)
+	cmdp    cmdPopup // command popup (cmdpopup.go)
+	nav     navState // Ctrl+X, "new below" (nav.go)
 
 	width, height int
-	sideOff       int               // first buffer shown in the sidebar (see layout)
-	marks         map[*buffer]*item // read marker: last item seen when the buffer was left
+	sideOff       int                // first buffer shown in the sidebar (see layout)
+	marks         map[*buffer]*item  // read marker: last item seen when the buffer was left
+	detached      map[string]*buffer // buffers not open whose files /files all numbered
 
 	nick, selfID string
 	peers        map[string]int
@@ -121,6 +124,7 @@ func newModel(b chat.Backend, listen bool) *Model {
 		listen:        listen,
 		pendingSwitch: map[string]bool{},
 		marks:         map[*buffer]*item{},
+		detached:      map[string]*buffer{},
 		width:         80,
 		height:        24,
 	}
@@ -192,17 +196,27 @@ func (m *Model) isPublic(name string) bool {
 	return false
 }
 
+// bufferTitle is the sidebar title of a new buffer called name.
+func (m *Model) bufferTitle(name string) string {
+	if strings.HasPrefix(name, "@") {
+		return dmTitle(m.b.NickOf(name[1:]), name[1:])
+	}
+	return name
+}
+
 // ensure returns the buffer called name, creating it if needed. Channels are
 // kept before DMs in the sidebar.
 func (m *Model) ensure(name string) (*buffer, bool) {
 	if _, b := m.find(name); b != nil {
 		return b, false
 	}
-	title := name
-	if strings.HasPrefix(name, "@") {
-		title = dmTitle(m.b.NickOf(name[1:]), name[1:])
+	nb := m.detached[name] // files numbered by /files all before it was open
+	if nb != nil {
+		delete(m.detached, name)
+		nb.title = m.bufferTitle(name)
+	} else {
+		nb = newBuffer(name, m.bufferTitle(name))
 	}
-	nb := newBuffer(name, title)
 	if nb.isChannel() {
 		nb.public = m.isPublic(name)
 	}
@@ -324,7 +338,7 @@ func (m *Model) appendItem(b *buffer, it *item) {
 // the visible part.
 func (m *Model) adjustScroll(b *buffer, it *item) {
 	if b.scroll > 0 {
-		b.scroll += len(it.render(m.layout().tlW, m.nick))
+		b.scroll += m.rowDelta(b, it)
 	}
 }
 
@@ -338,6 +352,7 @@ func (m *Model) addMessage(msg model.Message) {
 		return
 	}
 	m.adjustScroll(b, it)
+	m.noteBelow(b, msg.Mine)
 	if b == m.current() || msg.Mine {
 		return
 	}
@@ -400,6 +415,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case historyMsg:
 		m.applyHistory(msg)
+		return m, nil
+
+	case filesMsg:
+		m.showFiles(msg)
 		return m, nil
 
 	case lineMsg:
@@ -527,7 +546,7 @@ func (m *Model) handleEvent(ev chat.Event) tea.Cmd {
 }
 
 func (m *Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
-	if m.emo.open && m.pickerKey(k) {
+	if m.emo.open && m.pickerKey(k) || m.cmdPopupKey(k) {
 		return m, nil
 	}
 	if k.Type != tea.KeyTab {
@@ -552,6 +571,9 @@ func (m *Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.askShare(strings.TrimSpace(text), paths)
 			return m, nil
 		}
+	}
+	if cmd, ok := m.navKey(k); ok {
+		return m, cmd
 	}
 	switch k.Type {
 	case tea.KeyCtrlC:
@@ -589,6 +611,7 @@ func (m *Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 	m.input, cmd = m.input.Update(k)
 	m.pickerSync(k)
+	m.cmdSync()
 	return m, cmd
 }
 
@@ -612,24 +635,9 @@ func (m *Model) timelineWidth() int { return m.layout().tlW }
 func (m *Model) timelineHeight() int { return m.layout().mainH }
 
 // bufferRows renders b for the current timeline width: the lines and, for
-// each, the item it belongs to (nil for the "new messages" divider, drawn
-// after the item that was last seen when b was left).
+// each, the item it belongs to (nil for separators; see daysep.go).
 func (m *Model) bufferRows(b *buffer) ([]string, []*item) {
-	w := m.timelineWidth()
-	mark := m.marks[b]
-	var out []string
-	var owners []*item
-	for i, it := range b.items {
-		for _, l := range it.render(w, m.nick) {
-			out = append(out, l)
-			owners = append(owners, it)
-		}
-		if it == mark && i < len(b.items)-1 {
-			out = append(out, dividerLine(w))
-			owners = append(owners, nil)
-		}
-	}
-	return out, owners
+	return m.timelineRows(b, m.timelineWidth())
 }
 
 func (m *Model) bufferLines(b *buffer) []string {
@@ -652,6 +660,7 @@ func (m *Model) page() int { return max(m.timelineHeight()-1, 1) }
 // it asks the backend for older history.
 func (m *Model) scrollUp(n int) tea.Cmd {
 	b := m.current()
+	m.leaveBottom(b)
 	ms := m.maxScroll(b)
 	atTop := b.scroll >= ms
 	b.scroll = min(b.scroll+n, ms)
@@ -708,7 +717,7 @@ func (m *Model) complete() {
 	}
 	val := []rune(m.input.Value())
 	pos := min(m.input.Position(), len(val))
-	if m.completePath(val, pos) {
+	if m.completePath(val, pos) || m.completeCmdChan(val, pos) {
 		return
 	}
 	start := pos
@@ -977,8 +986,8 @@ func (m *Model) execute(c Command) tea.Cmd {
 		return m.openEntry(cur, e)
 
 	case CmdFiles:
-		m.listFiles(cur)
-		return nil
+		// in the status buffer there are no files of its own: list all
+		return m.filesCmd(here, c.All || cur.isStatus(), c.Text)
 
 	case CmdWho:
 		ch, err := m.targetChannel(c.Channel)
@@ -1023,6 +1032,9 @@ func (m *Model) execute(c Command) tea.Cmd {
 
 	case CmdDelete, CmdRekey:
 		return m.executeModeration(c)
+
+	case CmdBuffer:
+		return m.executeBuffer(c)
 
 	case CmdClear:
 		cur.items = nil

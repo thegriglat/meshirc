@@ -38,10 +38,11 @@ const (
 	CmdClear
 	CmdAccept  // Channel ("" = newest pending invite, current buffer first)
 	CmdOpen    // Num (0 = newest file of the buffer)
-	CmdFiles   // list the files of the current buffer
+	CmdFiles   // All: every buffer (else the current one); Text: part of the file name to look for ("" = all files)
 	CmdDelete  // N: delete the N-th last own message of the current buffer (1 = last)
 	CmdRekey   // Channel ("" = current buffer), Nicks: members to exclude
-	CmdMembers // toggle the member list panel
+	CmdBuffer  // Num (1-based buffer number) or Target (buffer name)
+	CmdMembers // toggle the member list panel (members.go)
 )
 
 // Command is the result of parsing one input line. Only the fields relevant
@@ -60,6 +61,7 @@ type Command struct {
 	Dir     string
 	N       int
 	Nicks   []string
+	All     bool
 }
 
 // LinkScheme is the prefix of invite links accepted by /join.
@@ -67,40 +69,6 @@ const LinkScheme = "meshirc://"
 
 // homeDir is overridable in tests.
 var homeDir = os.UserHomeDir
-
-// helpLines is shown by /help.
-var helpLines = []string{
-	"commands:",
-	"  /join #chan [secret]    join a public channel; a secret must be a generated one",
-	"  /join meshirc://...     join via invite link",
-	"  /create #chan           create a private channel, prints its invite link",
-	"  /part [#chan]           leave a channel",
-	"  /nick name              change your nick",
-	"  /msg nick text          direct message (opens a @ buffer)",
-	"  /me text                action",
-	"  /invite nick [#chan]    send an invite link by DM",
-	"  /invite age1…|meshirc://id/… [#chan]",
-	"                          make an addressed link to pass on yourself",
-	"  /id                     show your ID card (for others' /invite)",
-	"  /link [#chan]           show the channel invite link",
-	"  /accept [#chan]         accept the newest invite (or the one to #chan)",
-	"  /delete [n]             delete your last (or n-th last) message here",
-	"  /rekey [#chan] [nick…]  new channel key; the listed members are left out",
-	"  /share path...          share files to the current channel (Tab completes,",
-	"                          quote or \\-escape spaces); or drop files on the terminal",
-	"  /get [N|cid] [dir]      download file N of this buffer (default: the newest)",
-	"  /open [N]               open file N with its program (downloads it first)",
-	"  /files                  list the files of this buffer",
-	"  /members                show or hide the member list (also F2)",
-	"  /who [#chan]  /peers  /clear  /help  /quit",
-	"keys: Ctrl+N/Ctrl+P or Alt+1..9 switch buffers, PgUp/PgDn scroll, F2 members,",
-	"      Tab completes nicks and /share paths, Up/Down input history, Ctrl+C quits",
-	"      : at a word start picks an emoticon (Tab/Enter inserts, Esc closes)",
-	"mouse: click a buffer to switch, an invite to accept it, a #channel to go",
-	"       there, a file to download or open it, a member to message them;",
-	"       wheel scrolls;",
-	"       hold Shift while dragging to select text",
-}
 
 // ParseCommand parses one input line into a Command. Lines not starting with
 // '/' are plain text; "//text" sends the literal "/text".
@@ -118,8 +86,22 @@ func ParseCommand(line string) (Command, error) {
 	name = strings.ToLower(name)
 	args := strings.Fields(rest)
 
-	switch name {
-	case "join", "j":
+	if n, err := strconv.Atoi(name); err == nil && name[0] != '+' && name[0] != '-' {
+		if len(args) != 0 || n < 1 {
+			return Command{}, usage("/N  (N ≥ 1: go to buffer N)")
+		}
+		return Command{Kind: CmdBuffer, Num: n}, nil
+	}
+	if name == "" {
+		return Command{}, errors.New("empty command (use // to send a line starting with /)")
+	}
+	spec := lookupCmd(name)
+	if spec == nil {
+		return Command{}, fmt.Errorf("unknown command /%s (try /help)", name)
+	}
+
+	switch spec.name {
+	case "join":
 		if len(args) == 0 {
 			return Command{}, usage("/join #chan [secret] | /join meshirc://...")
 		}
@@ -155,7 +137,7 @@ func ParseCommand(line string) (Command, error) {
 		}
 		return Command{Kind: CmdCreate, Channel: ch}, nil
 
-	case "part", "leave":
+	case "part":
 		return optChannel(CmdPart, args, "/part [#chan]")
 
 	case "accept":
@@ -164,7 +146,7 @@ func ParseCommand(line string) (Command, error) {
 	case "link":
 		return optChannel(CmdLink, args, "/link [#chan]")
 
-	case "who", "names":
+	case "who":
 		return optChannel(CmdWho, args, "/who [#chan]")
 
 	case "nick":
@@ -173,7 +155,7 @@ func ParseCommand(line string) (Command, error) {
 		}
 		return Command{Kind: CmdNick, Nick: args[0]}, nil
 
-	case "msg", "query":
+	case "msg":
 		target, text := nextToken(rest)
 		text = strings.TrimSpace(text)
 		if target == "" || text == "" {
@@ -251,12 +233,15 @@ func ParseCommand(line string) (Command, error) {
 		return c, nil
 
 	case "files":
-		if len(args) != 0 {
-			return Command{}, usage("/files")
+		c := Command{Kind: CmdFiles}
+		first, more := nextToken(rest)
+		if strings.EqualFold(first, "all") {
+			c.All, rest = true, more
 		}
-		return Command{Kind: CmdFiles}, nil
+		c.Text = strings.TrimSpace(rest)
+		return c, nil
 
-	case "delete", "del":
+	case "delete":
 		c := Command{Kind: CmdDelete, N: 1}
 		switch len(args) {
 		case 0:
@@ -290,17 +275,27 @@ func ParseCommand(line string) (Command, error) {
 		return Command{Kind: CmdID}, nil
 	case "peers":
 		return Command{Kind: CmdPeers}, nil
-	case "members", "nicks":
+	case "members":
 		return Command{Kind: CmdMembers}, nil
-	case "help", "h", "?":
+	case "help":
 		return Command{Kind: CmdHelp}, nil
-	case "quit", "exit", "q":
+	case "quit":
 		return Command{Kind: CmdQuit}, nil
 	case "clear":
 		return Command{Kind: CmdClear}, nil
-	case "":
-		return Command{}, errors.New("empty command (use // to send a line starting with /)")
+	case "buffer":
+		if len(args) != 1 {
+			return Command{}, usage("/buffer N|name")
+		}
+		if n, err := strconv.Atoi(args[0]); err == nil {
+			if n < 1 {
+				return Command{}, usage("/buffer N|name  (N ≥ 1)")
+			}
+			return Command{Kind: CmdBuffer, Num: n}, nil
+		}
+		return Command{Kind: CmdBuffer, Target: args[0]}, nil
 	}
+	// a table entry without a case here: a bug, caught by TestCommandTable
 	return Command{}, fmt.Errorf("unknown command /%s (try /help)", name)
 }
 

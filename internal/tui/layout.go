@@ -35,7 +35,9 @@ type layout struct {
 	memX    int
 	nBuf    int
 
-	pop pickerBox // emoticon popup over the timeline (picker.go)
+	pop   pickerBox // emoticon popup over the timeline (picker.go)
+	cmd   cmdBox    // command popup or syntax hint (cmdpopup.go)
+	below belowBox  // "new below" badge (nav.go)
 }
 
 func (m *Model) layout() layout {
@@ -63,6 +65,8 @@ func (m *Model) layout() layout {
 	l.tlW = max(l.w-l.tlX-l.memW, 1)
 	l.sideOff = max(min(m.sideOff, l.nBuf-l.mainH), 0)
 	l.pop = m.pickerGeometry(l)
+	l.cmd = m.cmdGeometry(l)
+	l.below = m.belowGeometry(l)
 	return l
 }
 

@@ -329,6 +329,53 @@ func TestFindFile(t *testing.T) {
 	}
 }
 
+func TestFiles(t *testing.T) {
+	s, _ := openTemp(t)
+	add := func(id, buf, kind string, clock uint64, author string) {
+		t.Helper()
+		m := model.Message{ID: id, Buffer: buf, Kind: kind, Author: author, Clock: clock, TS: base}
+		if kind == model.KindFile {
+			m.File = &model.FileRef{CID: newCID(t).String(), Name: id + ".bin", Size: 7}
+		}
+		if _, err := s.AddMessage(m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("a3", "#a", model.KindFile, 3, "p1")
+	add("a1", "#a", model.KindFile, 1, "p1")
+	add("at", "#a", model.KindText, 2, "p1")
+	add("gone", "#a", model.KindFile, 4, "p2")
+	add("b1", "#b", model.KindFile, 1, "p1")
+	add("dm", "@peer", model.KindFile, 0, "p1")
+	if _, ok, err := s.HideMessage("gone", "p2"); err != nil || !ok {
+		t.Fatalf("hide: %v %v", ok, err)
+	}
+	ids := func(buf string) string {
+		t.Helper()
+		ms, err := s.Files(buf)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, m := range ms {
+			if m.File == nil || m.Kind != model.KindFile {
+				t.Fatalf("not a file: %+v", m)
+			}
+			out = append(out, m.ID)
+		}
+		return strings.Join(out, " ")
+	}
+	if got := ids("#a"); got != "a1 a3" {
+		t.Fatalf("#a: %q", got)
+	}
+	if got := ids("#none"); got != "" {
+		t.Fatalf("#none: %q", got)
+	}
+	if got := ids(""); got != "a1 a3 b1 dm" {
+		t.Fatalf("all: %q", got)
+	}
+}
+
 func TestNicks(t *testing.T) {
 	s, _ := openTemp(t)
 	if n, err := s.NickOf("nobody"); err != nil || n != "" {

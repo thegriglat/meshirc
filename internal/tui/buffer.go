@@ -32,7 +32,10 @@ type item struct {
 	text      string         // non-message items
 	highlight bool
 	accepted  bool       // KindInvite: already accepted with /accept or a click
-	file      *fileEntry // KindFile: the numbered file (shared by its messages)
+	file      *fileEntry // KindFile: the numbered file (shared by its messages); a /files row: the listed file
+	fileBuf   *buffer    // a /files row: the buffer file belongs to (may be another one)
+	fileTag   bool       // a /files all row: starts with the buffer title
+	summary   *item      // presence.go: the summary of the run this notice starts
 	pending   bool       // own channel message sent while nobody was there (netstatus.go)
 
 	// render cache
@@ -40,6 +43,7 @@ type item struct {
 	cacheNick string
 	cacheVer  int // file.ver the cache was rendered for
 	cache     []string
+	layout    *bodyLayout // urls.go: where the cached lines put the body
 }
 
 // buffer is one sidebar entry: status, #channel or @peer DM.
@@ -55,6 +59,7 @@ type buffer struct {
 
 	files      []*fileEntry          // files[i].num == i+1
 	fileByCID  map[string]*fileEntry //
+	fileMsgs   map[string]*fileEntry // message ID -> its file (to mark it deleted)
 	sharedFrom map[string]string     // CID -> local path of an own upload whose message is not shown yet
 	xferLines  map[uint64]*item      // transfer ID -> its line, while it is in progress
 
@@ -69,7 +74,7 @@ type buffer struct {
 
 func newBuffer(name, title string) *buffer {
 	return &buffer{name: name, title: title, ids: map[string]bool{}, nicks: map[string]bool{},
-		fileByCID: map[string]*fileEntry{}, sharedFrom: map[string]string{}, xferLines: map[uint64]*item{}}
+		fileByCID: map[string]*fileEntry{}, fileMsgs: map[string]*fileEntry{}, sharedFrom: map[string]string{}, xferLines: map[uint64]*item{}}
 }
 
 func (b *buffer) isStatus() bool  { return b.name == "" }

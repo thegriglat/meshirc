@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -36,6 +38,7 @@ type fileEntry struct {
 	ref  model.FileRef
 	from string // display nick of the first sender
 	mine bool
+	ts   time.Time // when the first message with it was sent
 
 	state    fileState
 	pct      int
@@ -51,16 +54,19 @@ func (e *fileEntry) changed() { e.ver++ }
 // registerFile returns the entry for the file message m, creating and
 // numbering it on first sight.
 func (b *buffer) registerFile(m *model.Message) *fileEntry {
-	if e := b.fileByCID[m.File.CID]; e != nil {
-		return e
+	e := b.fileByCID[m.File.CID]
+	if e == nil {
+		b.files = append(b.files, nil)
+		e = &fileEntry{num: len(b.files), ref: *m.File, from: displayNick(m.Nick, m.Author), mine: m.Mine, ts: m.TS}
+		b.files[e.num-1] = e
+		b.fileByCID[m.File.CID] = e
+		if p, ok := b.sharedFrom[m.File.CID]; ok {
+			e.state, e.path = fileLocal, p
+			delete(b.sharedFrom, m.File.CID)
+		}
 	}
-	b.files = append(b.files, nil)
-	e := &fileEntry{num: len(b.files), ref: *m.File, from: displayNick(m.Nick, m.Author), mine: m.Mine}
-	b.files[e.num-1] = e
-	b.fileByCID[m.File.CID] = e
-	if p, ok := b.sharedFrom[m.File.CID]; ok {
-		e.state, e.path = fileLocal, p
-		delete(b.sharedFrom, m.File.CID)
+	if m.ID != "" {
+		b.fileMsgs[m.ID] = e
 	}
 	return e
 }
@@ -70,7 +76,7 @@ func (b *buffer) registerFile(m *model.Message) *fileEntry {
 func (b *buffer) fileByNum(n int) (*fileEntry, error) {
 	if n == 0 {
 		for i := len(b.items) - 1; i >= 0; i-- {
-			if f := b.items[i].file; f != nil {
+			if f := b.items[i].file; f != nil && b.items[i].kind == itemMsg {
 				return f, nil
 			}
 		}
@@ -180,6 +186,13 @@ func (m *Model) handleTransfer(ev chat.Event) tea.Cmd {
 	if ev.Type == chat.EvError {
 		kind = itemError
 	}
+	if x != nil && !x.Upload && b == nil {
+		// a download started from a /files all row of a buffer that is
+		// not open
+		if d := m.detached[ev.Buffer]; d != nil && d.fileByCID[x.CID] != nil {
+			return m.applyDownload(d, d.fileByCID[x.CID], ev)
+		}
+	}
 	if x == nil || b == nil || ev.Buffer == "" {
 		m.addLine(ev.Buffer, kind, ev.Text)
 		return nil
@@ -236,7 +249,7 @@ func (m *Model) applyDownload(b *buffer, e *fileEntry, ev chat.Event) tea.Cmd {
 
 func (m *Model) applyXferFailed(msg xferFailedMsg) {
 	m.addLine(msg.buffer, itemError, msg.err.Error())
-	_, b := m.find(msg.buffer)
+	b := m.fileBuffer(msg.buffer, false)
 	if b == nil {
 		return
 	}
@@ -324,21 +337,180 @@ func (m *Model) launch(buffer, path string) tea.Cmd {
 	}
 }
 
-// listFiles is /files: one line per file of b.
-func (m *Model) listFiles(b *buffer) {
-	if len(b.files) == 0 {
-		m.addLine(b.name, itemNotice, "no files in "+b.title+" yet")
-		return
+// --- /files ---
+
+// filesMsg carries the result of Backend.Files for /files.
+type filesMsg struct {
+	here   string // the buffer /files was typed in (the list goes there)
+	all    bool   // every buffer
+	filter string // part of the file name, "" = all files
+	msgs   []model.Message
+}
+
+// filesCmd runs /files [all] [filter] typed in here: the file messages
+// come from the backend's store, so the list covers the whole cached
+// history, not only what the timeline has loaded.
+func (m *Model) filesCmd(here string, all bool, filter string) tea.Cmd {
+	be := m.b
+	scope := here
+	if all {
+		scope = ""
 	}
-	m.addLine(b.name, itemNotice, fmt.Sprintf("files in %s:", b.title))
-	for _, e := range b.files {
-		if e.deleted {
-			m.addLine(b.name, itemNotice, fmt.Sprintf("[%d] deleted by its author", e.num))
+	return m.do(here, func(context.Context) (tea.Msg, error) {
+		msgs, err := be.Files(scope)
+		if err != nil {
+			return nil, err
+		}
+		return filesMsg{here: here, all: all, filter: filter, msgs: msgs}, nil
+	})
+}
+
+// fileBuffer returns the buffer called name: an open one, else a detached
+// one that only keeps file numbers for /files all (ensure adopts it when the
+// buffer is opened later, so the numbers stay). create: make a detached
+// buffer if there is none.
+func (m *Model) fileBuffer(name string, create bool) *buffer {
+	if _, b := m.find(name); b != nil {
+		return b
+	}
+	if b := m.detached[name]; b != nil || !create || name == "" {
+		return b
+	}
+	b := newBuffer(name, m.bufferTitle(name))
+	m.detached[name] = b
+	return b
+}
+
+// showFiles registers the listed files in their buffers (unknown ones get
+// the next free numbers; numbers already given never change) and prints the
+// list in the buffer /files was typed in.
+func (m *Model) showFiles(msg filesMsg) {
+	for i := range msg.msgs {
+		fm := &msg.msgs[i]
+		if fm.Kind != model.KindFile || fm.File == nil || fm.File.CID == "" || fm.Buffer == "" {
 			continue
 		}
-		m.addLine(b.name, itemNotice, fmt.Sprintf("[%d] %s  %s  from %s  %s", e.num, sanitize(e.ref.Name),
-			humanSize(e.ref.Size), e.from, e.status(false)))
+		if b := m.fileBuffer(fm.Buffer, true); b != nil {
+			b.registerFile(fm)
+		}
 	}
+	if !msg.all {
+		b := m.fileBuffer(msg.here, false)
+		if b == nil {
+			return
+		}
+		if rows := b.listed(msg.filter); len(rows) > 0 {
+			m.addLine(msg.here, itemNotice, fmt.Sprintf("files in %s%s:", b.title, matching(msg.filter)))
+			m.addFileRows(msg.here, b, rows, false)
+			return
+		}
+		if msg.filter == "" {
+			m.addLine(msg.here, itemNotice, "no files in "+b.title+" yet")
+		} else {
+			m.addLine(msg.here, itemNotice, fmt.Sprintf("no files%s in %s", matching(msg.filter), b.title))
+		}
+		return
+	}
+	// every buffer: open ones in sidebar order, then the detached ones
+	bufs := append([]*buffer(nil), m.buffers[1:]...)
+	var names []string
+	for n := range m.detached {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		bufs = append(bufs, m.detached[n])
+	}
+	shown := 0
+	for _, b := range bufs {
+		rows := b.listed(msg.filter)
+		if len(rows) == 0 {
+			continue
+		}
+		shown++
+		head := fmt.Sprintf("files in %s%s:", b.title, matching(msg.filter))
+		if b.name != msg.here {
+			head = fmt.Sprintf("files in %s%s (click a line, or /get N in %s):", b.title, matching(msg.filter), b.title)
+		}
+		m.addLine(msg.here, itemNotice, head)
+		m.addFileRows(msg.here, b, rows, true)
+	}
+	if shown == 0 {
+		m.addLine(msg.here, itemNotice, fmt.Sprintf("no files%s yet", matching(msg.filter)))
+	}
+}
+
+func matching(filter string) string {
+	if filter == "" {
+		return ""
+	}
+	return fmt.Sprintf(" matching %q", sanitize(filter))
+}
+
+// listed returns the files of b to list: all of them, deleted ones as
+// placeholders, or with a filter the ones whose name contains it (case
+// insensitive; deleted ones are left out).
+func (b *buffer) listed(filter string) []*fileEntry {
+	if filter == "" {
+		return b.files
+	}
+	f := strings.ToLower(filter)
+	var out []*fileEntry
+	for _, e := range b.files {
+		if !e.deleted && strings.Contains(strings.ToLower(e.ref.Name), f) {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// addFileRows adds one row per file of b to the buffer here. A click on a
+// row acts on the file in b (see handleMouse); rows re-render as its state
+// changes. tag: start each row with the title of b.
+func (m *Model) addFileRows(here string, b *buffer, rows []*fileEntry, tag bool) {
+	t := m.lineTarget(here)
+	if t == nil {
+		t = m.status()
+	}
+	for _, e := range rows {
+		it := &item{kind: itemNotice, ts: time.Now(), file: e, fileBuf: b, fileTag: tag}
+		it.text = it.fileRowText()
+		m.appendItem(t, it)
+	}
+}
+
+// fileRowText is the text of a /files row: number, name, size, sender,
+// date and state.
+func (it *item) fileRowText() string {
+	e := it.file
+	s := fmt.Sprintf("[%d] ", e.num)
+	if it.fileTag && it.fileBuf != nil {
+		s = it.fileBuf.title + " " + s
+	}
+	if e.deleted {
+		return s + "deleted by its author"
+	}
+	s += fmt.Sprintf("%s  %s  from %s", sanitize(e.ref.Name), humanSize(e.ref.Size), e.from)
+	if d := shortDate(e.ts); d != "" {
+		s += "  " + d
+	}
+	return s + "  " + e.status(false)
+}
+
+// shortDate formats t in local time: the time of day for today, month, day
+// and time this year, the date otherwise.
+func shortDate(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	t, now := t.Local(), time.Now()
+	switch {
+	case t.Year() == now.Year() && t.YearDay() == now.YearDay():
+		return t.Format("15:04")
+	case t.Year() == now.Year():
+		return t.Format("Jan 2 15:04")
+	}
+	return t.Format("2006-01-02")
 }
 
 // --- drag-and-drop confirmation ---

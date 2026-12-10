@@ -24,6 +24,9 @@ var (
 	colFile      = ac{Light: "30", Dark: "80"}
 	colAction    = ac{Light: "97", Dark: "176"}
 	colBadgeFg   = ac{Light: "231", Dark: "232"}
+	colURL       = ac{Light: "26", Dark: "117"}
+	colCode      = ac{Light: "88", Dark: "223"}
+	colCodeBg    = ac{Light: "255", Dark: "235"}
 )
 
 var (
@@ -42,15 +45,18 @@ var (
 	styleChan      = lipgloss.NewStyle().Foreground(colHighlight).Underline(true)
 	styleTagPub    = lipgloss.NewStyle().Foreground(colHighlight)
 	styleBadgeHL   = lipgloss.NewStyle().Background(colHighlight).Foreground(colBadgeFg).Bold(true)
+	styleURL       = lipgloss.NewStyle().Foreground(colURL).Underline(true)
+	styleCode      = lipgloss.NewStyle().Foreground(colCode).Background(colCodeBg)
 
 	// nickPalette pairs are picked by the same index on light and dark
-	// backgrounds: mid-saturation hues readable on both.
+	// backgrounds: saturated hues readable on both. No greys, browns or
+	// olives (they read as dimmed text), and none of the role colours
+	// (errors, highlight, accent, files).
 	nickPalette = []ac{
-		{Light: "160", Dark: "203"}, {Light: "166", Dark: "209"}, {Light: "130", Dark: "214"},
-		{Light: "100", Dark: "185"}, {Light: "64", Dark: "149"}, {Light: "28", Dark: "114"},
-		{Light: "29", Dark: "79"}, {Light: "30", Dark: "80"}, {Light: "31", Dark: "75"},
-		{Light: "25", Dark: "111"}, {Light: "61", Dark: "141"}, {Light: "91", Dark: "177"},
-		{Light: "127", Dark: "212"}, {Light: "131", Dark: "174"},
+		{Light: "161", Dark: "204"}, {Light: "55", Dark: "147"}, {Light: "64", Dark: "149"},
+		{Light: "28", Dark: "114"}, {Light: "29", Dark: "79"}, {Light: "32", Dark: "81"},
+		{Light: "20", Dark: "111"}, {Light: "61", Dark: "141"}, {Light: "91", Dark: "177"},
+		{Light: "127", Dark: "212"},
 	}
 )
 

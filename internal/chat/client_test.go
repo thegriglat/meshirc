@@ -414,6 +414,12 @@ func TestFiles(t *testing.T) {
 	if m.File.CID != own.File.CID {
 		t.Fatal("CID mismatch")
 	}
+	for _, buf := range []string{"#files", ""} {
+		fs, err := b.Files(buf)
+		if err != nil || len(fs) != 1 || fs[0].File == nil || fs[0].File.CID != m.File.CID || fs[0].Buffer != "#files" {
+			t.Fatalf("Files(%q) = %+v, %v", buf, fs, err)
+		}
+	}
 	// Auto-fetch pulls the blocks, so the file survives alice going away.
 	select {
 	case got := <-b.fetched:

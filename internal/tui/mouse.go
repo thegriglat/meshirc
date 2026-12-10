@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"fmt"
+
 	tea "github.com/charmbracelet/bubbletea"
 )
 
@@ -11,12 +13,13 @@ const (
 
 // handleMouse: a left click on a sidebar row focuses that buffer, a click on
 // a file downloads it (opens it once it is on disk), a click on
+// a URL opens it in the browser, a click on
 // a pending invite accepts it (on an accepted one, focuses its channel); the
 // wheel scrolls the sidebar when the pointer is over it, the timeline
 // anywhere else. Hit-testing uses the same layout as View.
 func (m *Model) handleMouse(ev tea.MouseMsg) tea.Cmd {
 	l := m.layout()
-	if m.pickerMouse(l, ev) {
+	if m.pickerMouse(l, ev) || m.cmdMouse(l, ev) || m.belowMouse(l, ev) {
 		return nil
 	}
 	switch ev.Button {
@@ -53,6 +56,9 @@ func (m *Model) handleMouse(ev tea.MouseMsg) tea.Cmd {
 		if l.inTimeline(ev.X, ev.Y) {
 			w := m.timelineWindow(l)
 			it := w.itemAt(l, ev.Y)
+			if u := w.urlAt(l, ev.X, ev.Y); u != "" {
+				return m.clickURL(u)
+			}
 			if it != nil && it.kind == itemMsg {
 				if ch := chanAt(w.rowAt(l, ev.Y), ev.X-l.tlX); ch != "" {
 					return m.clickChan(ch)
@@ -67,7 +73,15 @@ func (m *Model) handleMouse(ev tea.MouseMsg) tea.Cmd {
 				return m.acceptInvite(it)
 			}
 			if it != nil && it.file != nil {
-				return m.clickFile(m.current(), it.file)
+				b := it.fileBuf // a /files row: the file may be of another buffer
+				if b == nil {
+					b = m.current()
+				}
+				if it.file.deleted {
+					m.addLine(m.current().name, itemError, fmt.Sprintf("file %d was deleted by its author", it.file.num))
+					return nil
+				}
+				return m.clickFile(b, it.file)
 			}
 		}
 	}
