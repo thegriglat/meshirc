@@ -14,15 +14,36 @@ const (
 	KindFile   = "file"   // shared file, see Body.File
 	KindInvite = "invite" // DM only: Body.Text holds a meshirc:// invite link
 	KindSystem = "system" // local-only notices, never sent over the network
+	// KindRekey: channel key rotation, see Body.Rekey. Cached as a message
+	// whose Text is a locally made description.
+	KindRekey = "rekey"
+	// KindDeleted is never sent: a cached message whose author retracted it
+	// (tombstone) becomes a placeholder of this kind, without text or file.
+	KindDeleted = "deleted"
 )
 
 // FileRef describes an encrypted file stored in IPFS.
-// CID addresses the *ciphertext*; it is decrypted with the channel file key.
+// CID addresses the *ciphertext*; it is decrypted with the channel file key
+// of key epoch Epoch.
 type FileRef struct {
-	CID  string `json:"cid"`
-	Name string `json:"name"`
-	Size int64  `json:"size"` // plaintext size in bytes
-	Mime string `json:"mime,omitempty"`
+	CID   string `json:"cid"`
+	Name  string `json:"name"`
+	Size  int64  `json:"size"` // plaintext size in bytes
+	Mime  string `json:"mime,omitempty"`
+	Epoch uint64 `json:"epoch,omitempty"` // key epoch of the file key
+}
+
+// Rekey announces a new channel key epoch (Body.Kind == KindRekey). It is
+// sealed with the key of the previous epoch (Epoch-1), so only holders of
+// that key learn who got the new one.
+type Rekey struct {
+	Epoch uint64 `json:"epoch"`
+	// Keys maps the peer ID of every member that gets the new key to the
+	// new epoch secret sealed with age to that member's recipient
+	// (keys.SealSecret). The author keeps the secret locally.
+	Keys map[string]string `json:"keys"`
+	// Removed lists the peer IDs the author excluded (informational).
+	Removed []string `json:"removed,omitempty"`
 }
 
 // Body is the plaintext payload of a log entry (channels) or a direct message.
@@ -38,6 +59,8 @@ type Body struct {
 	// (log entries) or arrive over an authenticated stream (DMs), so this
 	// binds the recipient to the author's peer ID.
 	Age string `json:"age,omitempty"`
+	// Rekey is set for KindRekey.
+	Rekey *Rekey `json:"rekey,omitempty"`
 }
 
 // Message is a decrypted, verified message as stored in the local cache and

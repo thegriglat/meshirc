@@ -493,6 +493,8 @@ func (m *Model) handleEvent(ev chat.Event) tea.Cmd {
 		m.addLine(ev.Buffer, itemError, ev.Text)
 	case chat.EvTransfer:
 		return m.handleTransfer(ev)
+	case chat.EvDeleted:
+		m.applyDeleted(ev)
 	case chat.EvPeers:
 		m.peers[ev.Buffer] = ev.Count
 	case chat.EvNick:
@@ -995,6 +997,9 @@ func (m *Model) execute(c Command) tea.Cmd {
 			return fail(err)
 		}
 		return m.acceptInvite(it)
+
+	case CmdDelete, CmdRekey:
+		return m.executeModeration(c)
 
 	case CmdClear:
 		cur.items = nil

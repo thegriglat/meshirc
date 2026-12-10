@@ -37,6 +37,8 @@ const (
 	CmdAccept // Channel ("" = newest pending invite, current buffer first)
 	CmdOpen   // Num (0 = newest file of the buffer)
 	CmdFiles  // list the files of the current buffer
+	CmdDelete // N: delete the N-th last own message of the current buffer (1 = last)
+	CmdRekey  // Channel ("" = current buffer), Nicks: members to exclude
 )
 
 // Command is the result of parsing one input line. Only the fields relevant
@@ -53,6 +55,8 @@ type Command struct {
 	Num     int
 	CID     string
 	Dir     string
+	N       int
+	Nicks   []string
 }
 
 // LinkScheme is the prefix of invite links accepted by /join.
@@ -77,6 +81,8 @@ var helpLines = []string{
 	"  /id                     show your ID card (for others' /invite)",
 	"  /link [#chan]           show the channel invite link",
 	"  /accept [#chan]         accept the newest invite (or the one to #chan)",
+	"  /delete [n]             delete your last (or n-th last) message here",
+	"  /rekey [#chan] [nick…]  new channel key; the listed members are left out",
 	"  /share path...          share files to the current channel (Tab completes,",
 	"                          quote or \\-escape spaces); or drop files on the terminal",
 	"  /get [N|cid] [dir]      download file N of this buffer (default: the newest)",
@@ -241,6 +247,33 @@ func ParseCommand(line string) (Command, error) {
 			return Command{}, usage("/files")
 		}
 		return Command{Kind: CmdFiles}, nil
+
+	case "delete", "del":
+		c := Command{Kind: CmdDelete, N: 1}
+		switch len(args) {
+		case 0:
+		case 1:
+			n, err := strconv.Atoi(args[0])
+			if err != nil || n < 1 {
+				return Command{}, usage("/delete [n]  (n ≥ 1: n-th last own message)")
+			}
+			c.N = n
+		default:
+			return Command{}, usage("/delete [n]")
+		}
+		return c, nil
+
+	case "rekey":
+		c := Command{Kind: CmdRekey}
+		if len(args) > 0 && strings.HasPrefix(args[0], "#") {
+			ch, err := NormalizeChannel(args[0])
+			if err != nil {
+				return Command{}, err
+			}
+			c.Channel, args = ch, args[1:]
+		}
+		c.Nicks = args
+		return c, nil
 
 	case "id":
 		if len(args) != 0 {

@@ -74,7 +74,7 @@ type crashNode struct {
 
 func newCrashNode(t *testing.T) *crashNode {
 	t.Helper()
-	n := &node{bs: NewMemBlockStore(), st: NewMemState(), key: newKey(t)}
+	n := &node{bs: track(NewMemBlockStore()), st: NewMemState(), key: newKey(t)}
 	cs := &crashState{MemState: n.st}
 	l, err := Open(testLog, n.bs, cs, n.key)
 	if err != nil {
@@ -173,7 +173,7 @@ func TestCrashDuringSyncRedelivered(t *testing.T) {
 		r.bs.Remote = nil // recovery must work from local blocks only
 		// Trigger: an Ingest of an unrelated new entry.
 		e6, raw6 := w.append(t, "msg 6")
-		got, err := r.log.Ingest(ctx, raw6)
+		got, err := r.log.Ingest(ctx, raw6, pl(raw6))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -210,12 +210,12 @@ func TestCrashLateParentRedelivered(t *testing.T) {
 	ctx := context.Background()
 	_, es, raws := chain(t, 3)
 	r := newCrashNode(t)
-	if _, err := r.log.Ingest(ctx, raws[2]); err == nil {
+	if _, err := r.log.Ingest(ctx, raws[2], pl(raws[2])); err == nil {
 		t.Fatal("expected fetch error for missing parent")
 	}
 	wantHeads(t, r.log, es[2].CID)
 	r.cs.arm(0, true)
-	if !crashed(t, func() { _, _ = r.log.Ingest(ctx, raws[1]) }) {
+	if !crashed(t, func() { _, _ = r.log.Ingest(ctx, raws[1], pl(raws[1])) }) {
 		t.Fatal("expected crash")
 	}
 	r.reopen(t)
@@ -225,7 +225,7 @@ func TestCrashLateParentRedelivered(t *testing.T) {
 	}
 	wantExactly(t, got, es[1])
 	wantHeads(t, r.log, es[2].CID)
-	got, err = r.log.Ingest(ctx, raws[0])
+	got, err = r.log.Ingest(ctx, raws[0], pl(raws[0]))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -285,7 +285,8 @@ func TestMarkKnownErrorRedeliveredInProcess(t *testing.T) {
 		t.Fatalf("got %d", len(got))
 	}
 	wantHeads(t, r.log, es[3].CID)
-	rest, err := r.log.Ingest(ctx, mustGet(t, w.bs, es[0].CID)) // any trigger
+	trigger := mustGet(t, w.bs, es[0].CID)
+	rest, err := r.log.Ingest(ctx, trigger, pl(trigger)) // any trigger
 	if err != nil {
 		t.Fatal(err)
 	}

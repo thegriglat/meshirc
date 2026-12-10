@@ -183,12 +183,12 @@ func (c *Client) Invite(ctx context.Context, target, channel string) (string, er
 		return "", fmt.Errorf("not in %s", channel)
 	}
 	target = strings.TrimSpace(target)
-	plain := invite.Invite{Channel: ch.name, Secret: ch.secret, Inviter: c.selfStr}
+	plain := ch.plainInvite()
 	sealed := func(rcpt string) (string, error) {
 		if ch.secret == "" {
 			return plain.String(), nil // public channel: nothing to hide
 		}
-		s, err := keys.SealSecret(rcpt, ch.secret)
+		s, err := keys.SealSecret(rcpt, ch.joinSecret())
 		if err != nil {
 			return "", err
 		}

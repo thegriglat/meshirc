@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/ipfs/go-cid"
+	"github.com/libp2p/go-libp2p/core/peer"
 )
 
 // ErrNotFound is returned by MemBlockStore.Get for a missing block.
@@ -89,6 +90,7 @@ type MemState struct {
 	mu    sync.Mutex
 	known map[string]map[cid.Cid]uint64
 	heads map[string][]cid.Cid
+	drops map[dropKey]bool
 }
 
 var _ State = (*MemState)(nil)
@@ -139,4 +141,36 @@ func (s *MemState) KnownCount(logID string) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return len(s.known[logID])
+}
+
+// Delete implements BlockStore.
+func (s *MemBlockStore) Delete(ctx context.Context, c cid.Cid) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.blocks, c)
+	return nil
+}
+
+type dropKey struct {
+	log    string
+	target cid.Cid
+	author peer.ID
+}
+
+// AddDrop implements State.
+func (s *MemState) AddDrop(logID string, target cid.Cid, author peer.ID) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.drops == nil {
+		s.drops = map[dropKey]bool{}
+	}
+	s.drops[dropKey{logID, target, author}] = true
+	return nil
+}
+
+// IsDropped implements State.
+func (s *MemState) IsDropped(logID string, target cid.Cid, author peer.ID) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.drops[dropKey{logID, target, author}], nil
 }

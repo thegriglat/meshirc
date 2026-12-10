@@ -42,6 +42,7 @@ type fileEntry struct {
 	path     string
 	err      string
 	openWhen bool // open as soon as the download completes
+	deleted  bool // its message was retracted by the author
 	ver      int  // bumped on every change; invalidates render caches
 }
 
@@ -73,13 +74,18 @@ func (b *buffer) fileByNum(n int) (*fileEntry, error) {
 				return f, nil
 			}
 		}
-		if len(b.files) > 0 { // timeline cleared
-			return b.files[len(b.files)-1], nil
+		for i := len(b.files) - 1; i >= 0; i-- { // timeline cleared
+			if !b.files[i].deleted {
+				return b.files[i], nil
+			}
 		}
 		return nil, errors.New("no files in this buffer yet")
 	}
 	if n < 1 || n > len(b.files) {
 		return nil, fmt.Errorf("no file %d here (/files lists them)", n)
+	}
+	if b.files[n-1].deleted {
+		return nil, fmt.Errorf("file %d was deleted by its author", n)
 	}
 	return b.files[n-1], nil
 }
@@ -88,6 +94,9 @@ func (b *buffer) fileByNum(n int) (*fileEntry, error) {
 func (b *buffer) fileByPrefix(prefix string) *fileEntry {
 	var found *fileEntry
 	for _, e := range b.files {
+		if e.deleted {
+			continue
+		}
 		if strings.HasPrefix(e.ref.CID, prefix) {
 			if found != nil {
 				return nil
@@ -323,6 +332,10 @@ func (m *Model) listFiles(b *buffer) {
 	}
 	m.addLine(b.name, itemNotice, fmt.Sprintf("files in %s:", b.title))
 	for _, e := range b.files {
+		if e.deleted {
+			m.addLine(b.name, itemNotice, fmt.Sprintf("[%d] deleted by its author", e.num))
+			continue
+		}
 		m.addLine(b.name, itemNotice, fmt.Sprintf("[%d] %s  %s  from %s  %s", e.num, sanitize(e.ref.Name),
 			humanSize(e.ref.Size), e.from, e.status(false)))
 	}

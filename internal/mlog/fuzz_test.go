@@ -26,11 +26,12 @@ func fuzzKey(tb testing.TB, seed int64) crypto.PrivKey {
 
 // fuzzDAG is a fixed multi-writer DAG used by FuzzIngestOrder.
 type fuzzDAG struct {
-	entries []*Entry // creation order (topological)
-	raws    [][]byte
-	foreign []byte // valid entry of another log
-	heads   []cid.Cid
-	order   []string // CIDs sorted by entryLess
+	entries        []*Entry // creation order (topological)
+	raws           [][]byte
+	foreign        []byte  // valid entry of another log
+	droppedPayload cid.Cid // payload retracted by the tombstone
+	heads          []cid.Cid
+	order          []string // CIDs sorted by entryLess
 }
 
 var (
@@ -55,7 +56,7 @@ func makeFuzzDAG(tb testing.TB) (*fuzzDAG, error) {
 	d := &fuzzDAG{}
 	var ws []*Log
 	for i := range 3 {
-		l, err := Open(testLog, NewMemBlockStore(), NewMemState(), fuzzKey(tb, int64(i+1)))
+		l, err := Open(testLog, track(NewMemBlockStore()), NewMemState(), fuzzKey(tb, int64(i+1)))
 		if err != nil {
 			return nil, err
 		}
@@ -70,10 +71,26 @@ func makeFuzzDAG(tb testing.TB) (*fuzzDAG, error) {
 		d.raws = append(d.raws, raw)
 		return nil
 	}
+	// dropOwn makes writer w retract its entry with the given body.
+	dropOwn := func(w int, body string) error {
+		for _, e := range d.entries {
+			if string(e.Body) == body {
+				d.droppedPayload = e.Payload
+				t, raw, err := ws[w].AppendDraft(ctx, Draft{Drop: []cid.Cid{e.CID}})
+				if err != nil {
+					return err
+				}
+				d.entries = append(d.entries, t)
+				d.raws = append(d.raws, raw)
+				return nil
+			}
+		}
+		return fmt.Errorf("no entry %q", body)
+	}
 	// deliver gives writer w every entry created so far (in order).
 	deliver := func(w int) error {
 		for _, raw := range d.raws {
-			if _, err := ws[w].Ingest(ctx, raw); err != nil {
+			if _, err := ws[w].Ingest(ctx, raw, pl(raw)); err != nil {
 				return err
 			}
 		}
@@ -94,7 +111,8 @@ func makeFuzzDAG(tb testing.TB) (*fuzzDAG, error) {
 		func() error { return deliver(1) },
 		func() error { return appendTo(1, "b3 merge") },
 		func() error { return appendTo(0, "a3") },
-		func() error { return appendTo(2, "") }, // empty body
+		func() error { return appendTo(2, "") },  // empty body
+		func() error { return dropOwn(1, "b1") }, // tombstone, not delivered to the writers
 	}
 	for _, s := range steps {
 		if err := s(); err != nil {
@@ -108,7 +126,7 @@ func makeFuzzDAG(tb testing.TB) (*fuzzDAG, error) {
 	}
 	var all []*Entry
 	for _, raw := range d.raws {
-		got, err := ref.Ingest(ctx, raw)
+		got, err := ref.Ingest(ctx, raw, pl(raw))
 		if err != nil {
 			return nil, err
 		}
@@ -125,7 +143,7 @@ func makeFuzzDAG(tb testing.TB) (*fuzzDAG, error) {
 	for _, e := range all {
 		d.order = append(d.order, e.CID.String())
 	}
-	other, err := Open("other-log", NewMemBlockStore(), NewMemState(), fuzzKey(tb, 1))
+	other, err := Open("other-log", track(NewMemBlockStore()), NewMemState(), fuzzKey(tb, 1))
 	if err != nil {
 		return nil, err
 	}
@@ -155,10 +173,16 @@ func FuzzDecode(f *testing.F) {
 	f.Add(append([]byte(" "), r...))
 	f.Add(append(append([]byte(nil), r...), '\n'))
 	f.Add(append(append([]byte(nil), r...), r...))
-	f.Add(bytes.Replace(r, []byte(`"v":1`), []byte(`"v":2`), 1))
+	f.Add(bytes.Replace(r, []byte(`"v":2`), []byte(`"v":1`), 1))
+	f.Add(bytes.Replace(r, []byte(`"v":2`), []byte(`"v":3`), 1))
+	f.Add(bytes.Replace(r, []byte(`"payload":"`), []byte(`"payload":"x`), 1))
+	f.Add(bytes.Replace(r, []byte(`"drop":[]`), []byte(`"drop":["bafkreiaewhyqsxiddvuexo2hbbcdgdgbhkhwqljxzjeasqknznbzopyyyy"]`), 1))
+	f.Add(bytes.Replace(r, []byte(`"epoch":0`), []byte(`"epoch":18446744073709551616`), 1))
+	f.Add(legacyEntry(f, fuzzKey(f, 1), testLog, nil, 1, []byte("old")))
+	f.Add(legacyEntry(f, fuzzKey(f, 1), testLog, nil, 1, nil))
 	f.Add(bytes.Replace(r, []byte(`"clock":`), []byte(`"clock":0`), 1))
 	f.Add(bytes.Replace(r, []byte(`"sig":"`), []byte(`"sig":"A`), 1))
-	f.Add(bytes.Replace(r, []byte(`"body":`), []byte(`"x":1,"body":`), 1))
+	f.Add(bytes.Replace(r, []byte(`"payload":`), []byte(`"x":1,"payload":`), 1))
 	f.Add(r[:len(r)/2])
 
 	f.Fuzz(func(t *testing.T, raw []byte) {
@@ -175,7 +199,7 @@ func FuzzDecode(f *testing.F) {
 		if !e.CID.Equals(blockCID(raw)) {
 			t.Fatalf("CID %s does not match block", e.CID)
 		}
-		if e.Clock < 1 || e.LogID == "" || e.Body == nil {
+		if e.Clock < 1 || e.LogID == "" || (e.v == 1) != (e.Body != nil) || len(e.Drop) > MaxDrop {
 			t.Fatalf("accepted invalid entry %+v", e)
 		}
 		canon, err := encode(e, e.Sig)
@@ -259,15 +283,18 @@ func FuzzIngestOrder(f *testing.F) {
 			}
 		}
 		ingest := func(raw []byte) {
-			got, _ := l.Ingest(ctx, raw) // missing parents -> error, entries kept
+			got, _ := l.Ingest(ctx, raw, pl(raw)) // missing parents -> error, entries kept
 			record(got)
 		}
 
 		for i := 0; i+1 < len(ops); i += 2 {
 			op, arg := ops[i]%8, int(ops[i+1])
 			switch op {
-			case 0, 1, 2: // ingest an entry (most common)
+			case 0, 1: // ingest an entry (most common)
 				ingest(d.raws[arg%n])
+			case 2: // ingest an entry without its payload: fetched, or not learned yet
+				got, _ := l.Ingest(ctx, d.raws[arg%n], nil)
+				record(got)
 			case 3: // flip one bit of an entry
 				raw := append([]byte(nil), d.raws[arg%n]...)
 				pos := (arg * 7) % len(raw)
@@ -326,6 +353,10 @@ func FuzzIngestOrder(f *testing.F) {
 			if e.CID.String() != d.order[i] {
 				t.Fatalf("order differs at %d", i)
 			}
+		}
+		// The retracted payload is not stored, whatever the order.
+		if ok, _ := bs.Has(ctx, d.droppedPayload); ok {
+			t.Fatal("retracted payload stored")
 		}
 		// Appending after convergence merges all heads.
 		e, _, err := l.Append(ctx, []byte("merge"))
