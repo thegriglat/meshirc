@@ -78,17 +78,20 @@ func (f *FakeBackend) Members(channel string) []chat.Member {
 		in[id] = true
 	}
 	byID := map[string]chat.Member{FakeSelfID: {ID: FakeSelfID, Nick: f.nick, Online: true, Self: true}}
-	add := func(id string) {
+	add := func(id, nick string) {
 		if _, ok := byID[id]; ok || id == "" {
 			return
 		}
-		byID[id] = chat.Member{ID: id, Nick: f.nicks[id], Online: in[id] && !f.offline[id]}
+		if n, ok := f.nicks[id]; ok {
+			nick = n
+		}
+		byID[id] = chat.Member{ID: id, Nick: nick, Online: in[id] && !f.offline[id]}
 	}
 	for _, id := range f.members[channel] {
-		add(id)
+		add(id, "")
 	}
 	for _, m := range f.msgs[channel] {
-		add(m.Author)
+		add(m.Author, m.Nick)
 	}
 	out := make([]chat.Member, 0, len(byID))
 	for _, m := range byID {
@@ -110,9 +113,18 @@ func (f *FakeBackend) AddMember(channel, id, nick string) {
 }
 
 // SetOnline connects or disconnects a fake peer and emits what a real
-// backend would: EvPresence, EvPeers of its channels and of the network.
-func (f *FakeBackend) SetOnline(id string, on bool) {
+// backend would: EvPresence, EvPeers of its channels and of the network,
+// and "nick·abcd joined" / "left" notices in its channels.
+func (f *FakeBackend) SetOnline(id string, on bool) { f.setOnline(id, on, true) }
+
+func (f *FakeBackend) setOnline(id string, on, announce bool) {
 	f.mu.Lock()
+	verb := " left"
+	if on {
+		verb = " joined"
+	}
+	who := displayNick(f.nicks[id], id)
+	announce = announce && f.offline[id] == on // the state changes
 	if on {
 		delete(f.offline, id)
 	} else {
@@ -128,6 +140,9 @@ func (f *FakeBackend) SetOnline(id string, on bool) {
 		for _, mid := range f.members[c] {
 			if mid == id {
 				evs = append(evs, chat.Event{Type: chat.EvPeers, Buffer: c, Count: f.onlineIn(c)})
+				if announce {
+					evs = append(evs, chat.Event{Type: chat.EvNotice, Buffer: c, Text: who + verb})
+				}
 				break
 			}
 		}
@@ -160,8 +175,8 @@ func (f *FakeBackend) emitNet() {
 // found, after 3*step bob.
 func (f *FakeBackend) SimulateDiscovery(step time.Duration) {
 	f.SetDHTReady(false)
-	f.SetOnline(FakeAliceID, false)
-	f.SetOnline(FakeBobID, false)
+	f.setOnline(FakeAliceID, false, false)
+	f.setOnline(FakeBobID, false, false)
 	go func() {
 		for _, do := range []func(){
 			func() { f.SetDHTReady(true) },

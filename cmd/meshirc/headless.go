@@ -36,7 +36,9 @@ import (
 //	ERROR <buffer> <text>               also for failed commands
 //	JOINED <buffer> / PARTED <buffer>
 //	DM <buffer> <nick>                  a DM buffer was opened
-//	PEERS <buffer> <count>
+//	PEERS <buffer> <count>              channel: peers online in it; "*": meshirc peers
+//	NET <peers> <relayed> dht=<off|connecting|ready> conns=<n>   network state changed
+//	PRESENCE <@peerID> <online|offline> a known peer connected or disconnected
 //	TRANSFER <buffer> <text>
 //	LINK <channel|target> <link>        /create, /link, /invite returning a link
 //	OK <text>                           other successful commands
@@ -477,7 +479,24 @@ func formatEvent(ev chat.Event) string {
 		}
 		return fmt.Sprintf("DM %s %s", buf, escape(nick))
 	case chat.EvPeers:
+		if ev.Net != nil && ev.Buffer == "" {
+			n := ev.Net
+			dht := "off"
+			switch {
+			case n.DHTReady:
+				dht = "ready"
+			case n.DHT:
+				dht = "connecting"
+			}
+			return fmt.Sprintf("PEERS %s %d\nNET %d %d dht=%s conns=%d", buf, ev.Count, n.Peers, n.Limited, dht, n.Conns)
+		}
 		return fmt.Sprintf("PEERS %s %d", buf, ev.Count)
+	case chat.EvPresence:
+		state := "offline"
+		if ev.Count > 0 {
+			state = "online"
+		}
+		return fmt.Sprintf("PRESENCE %s %s", ev.Buffer, state)
 	case chat.EvNick:
 		return "NICK " + escape(ev.Text)
 	case chat.EvTransfer:

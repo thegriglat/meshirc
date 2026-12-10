@@ -107,7 +107,7 @@ func TestNewBelow(t *testing.T) {
 	pump(m, fb)
 	l = m.layout()
 	rows := plainRows(m)
-	if !strings.Contains(rows[l.below.y], "3 new below · End") || l.below.x+l.below.w != l.w {
+	if !strings.Contains(rows[l.below.y], "3 new below · End") || l.below.x+l.below.w != l.tlX+l.tlW {
 		t.Fatalf("badge %+v row %q", l.below, rows[l.below.y])
 	}
 	// End: to the bottom (and the input cursor to the end)

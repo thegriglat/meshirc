@@ -32,6 +32,9 @@ func main() {
 		Clock: 1, TS: long, File: &model.FileRef{CID: "bafybeidemoslidesdemoslidesdemoslidesdemoslides", Name: "slides.pdf", Size: 3 << 20}})
 	fb.AddMessage(model.Message{Buffer: "#random", Author: tui.FakeBobID, Nick: "bob", Kind: model.KindFile,
 		TS: long, File: &model.FileRef{CID: "bafybeidemophotodemophotodemophotodemophotodemo", Name: "photo.jpg", Size: 840 << 10}})
+	// start like a real node: DHT bootstrapping, channels searching for
+	// peers, then alice and bob are found
+	fb.SimulateDiscovery(*every)
 	fb.Simulate(*every)
 	if err := tui.Run(fb); err != nil {
 		fmt.Fprintln(os.Stderr, "demo:", err)
