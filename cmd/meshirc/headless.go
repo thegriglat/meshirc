@@ -19,7 +19,7 @@ import (
 )
 
 // Headless mode: one command per stdin line (TUI syntax, see tui.ParseCommand,
-// plus "/goto #x" (or "/buffer", "/b") to switch the current buffer, "/id" and
+// plus "/goto #x" to switch the current buffer, "/id" and
 // "/history [n]"), one line per event on stdout. Line formats (fields are
 // space separated; "*" stands for the status buffer; free text is last and
 // has newlines/control characters escaped):
@@ -153,7 +153,7 @@ func (h *headless) exec(ctx context.Context, line string) error {
 	// Headless-only commands.
 	if fields := strings.Fields(line); len(fields) > 0 && strings.HasPrefix(line, "/") {
 		switch strings.ToLower(fields[0]) {
-		case "/goto", "/buffer", "/b":
+		case "/goto":
 			if len(fields) != 2 {
 				return fmt.Errorf("usage: /goto #chan|@peerID")
 			}

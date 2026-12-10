@@ -77,7 +77,7 @@ func TestBufPopupEnter(t *testing.T) {
 	if m.buffers[2].unread == 0 {
 		t.Fatal("no unread in #random")
 	}
-	typeKeys(m, "/b ran")
+	typeKeys(m, "/goto ran")
 	if got := bufPopupTitles(m); !reflect.DeepEqual(got, []string{"#random"}) {
 		t.Fatalf("popup %v", got)
 	}
@@ -165,11 +165,11 @@ func TestBufPopupHotkey(t *testing.T) {
 
 func TestBufPopupFromCmdPopup(t *testing.T) {
 	m, _ := setupBufs(t)
-	typeKeys(m, "/b")
+	typeKeys(m, "/go")
 	if !m.layout().cmd.ok || m.layout().buf.ok {
-		t.Fatal("command list not shown for /b")
+		t.Fatal("command list not shown for /go")
 	}
-	send(m, key(tea.KeyEnter)) // /goto is first for /b: inserted
+	send(m, key(tea.KeyEnter)) // /goto is first for /go: inserted
 	if m.input.Value() != "/goto " || m.layout().cmd.ok || !m.layout().buf.ok {
 		t.Fatalf("after enter: %q cmd %v buf %v", m.input.Value(), m.layout().cmd.ok, m.layout().buf.ok)
 	}

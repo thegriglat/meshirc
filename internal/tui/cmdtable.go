@@ -39,7 +39,7 @@ var commands = []cmdSpec{
 		{"#chan [secret]", "join a public channel; a secret must be a generated one"},
 		{"meshirc://...", "join via invite link"}}},
 	{name: "create", arg: argChan, forms: []cmdForm{{"#chan", "create a private channel, prints its invite link"}}},
-	{name: "leave", aliases: []string{"part"}, bare: true, arg: argChan, forms: []cmdForm{{"[#chan]", "leave a channel"}}},
+	{name: "leave", bare: true, arg: argChan, forms: []cmdForm{{"[#chan]", "leave a channel"}}},
 	{name: "nick", forms: []cmdForm{{"name", "change your nick"}}},
 	{name: "msg", forms: []cmdForm{{"nick text", "direct message (opens a @ buffer)"}}},
 	{name: "query", forms: []cmdForm{{"nick", "open a direct message buffer without sending"}}},
@@ -72,7 +72,7 @@ var commands = []cmdSpec{
 	{name: "who", aliases: []string{"names"}, bare: true, arg: argChan, forms: []cmdForm{{"[#chan]", "list who is in a channel"}}},
 	{name: "peers", bare: true, forms: []cmdForm{{"", "show meshirc peers and the DHT state"}}},
 	{name: "members", aliases: []string{"nicks"}, bare: true, forms: []cmdForm{{"", "show or hide the member list of channels (also F2)"}}},
-	{name: "goto", aliases: []string{"buffer", "buf", "b"}, arg: argChan, forms: []cmdForm{{"N|name", "go to buffer N or by name (a popup lists matches as you type); /N also works"}}},
+	{name: "goto", arg: argChan, forms: []cmdForm{{"N|name", "go to buffer N or by name (a popup lists matches as you type); /N also works"}}},
 	{name: "art", bare: true, arg: argArt, forms: []cmdForm{
 		{"name [args…]", "send an art (a text file) as a block; {me}, {1}… are filled in"},
 		{"", "list the arts and where your own go"},

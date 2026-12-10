@@ -70,11 +70,11 @@ func TestCommandTable(t *testing.T) {
 
 func TestParseBuffer(t *testing.T) {
 	for in, want := range map[string]Command{
-		"/2":              {Kind: CmdBuffer, Num: 2},
-		"/12":             {Kind: CmdBuffer, Num: 12},
+		"/2":            {Kind: CmdBuffer, Num: 2},
+		"/12":           {Kind: CmdBuffer, Num: 12},
 		"/goto 3":       {Kind: CmdBuffer, Num: 3},
 		"/goto #random": {Kind: CmdBuffer, Target: "#random"},
-		"/buf rand":       {Kind: CmdBuffer, Target: "rand"},
+		"/goto rand":    {Kind: CmdBuffer, Target: "rand"},
 	} {
 		got, err := ParseCommand(in)
 		if err != nil || got.Kind != want.Kind || got.Num != want.Num || got.Target != want.Target {

@@ -10,7 +10,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-// Buffer popup: while a "/goto text" line (or "/buffer", "/buf", "/b") is typed, the
+// Buffer popup: while a "/goto text" line is typed, the
 // buffers whose title or name contains text (case-insensitive; "#" and "@"
 // optional) float over the timeline with their sidebar number and unread
 // badge: exact matches (and buffer N for a number) first, then prefix
@@ -36,17 +36,16 @@ type bufBox struct {
 	items []int
 }
 
-// bufQuery returns the text after "/goto ", "/buffer ", "/buf " or "/b " and the
+// bufQuery returns the text after "/goto " and the
 // length of that head, if v is such a line with a single argument.
 func bufQuery(v string) (head int, q string, ok bool) {
-	for _, c := range []string{"/goto ", "/buffer ", "/buf ", "/b "} {
-		if len(v) >= len(c) && strings.EqualFold(v[:len(c)], c) {
-			q = v[len(c):]
-			if strings.ContainsAny(q, " \t") {
-				return 0, "", false
-			}
-			return len(c), q, true
+	const c = "/goto "
+	if len(v) >= len(c) && strings.EqualFold(v[:len(c)], c) {
+		q = v[len(c):]
+		if strings.ContainsAny(q, " \t") {
+			return 0, "", false
 		}
+		return len(c), q, true
 	}
 	return 0, "", false
 }

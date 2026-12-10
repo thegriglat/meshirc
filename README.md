@@ -67,7 +67,7 @@ and paths. `/help` prints the same list.
 | `/join #chan [secret]`, `/j` | join a public channel; a secret must be a generated one |
 | `/join meshirc://...` | join by invite link |
 | `/create #chan` | create a private channel, print its invite link |
-| `/leave [#chan]`, `/part` | leave a channel |
+| `/leave [#chan]` | leave a channel |
 | `/topic [text \| -]` | show or set the channel topic; `-` removes it |
 | `/who [#chan]`, `/names` | who is in a channel |
 | `/link [#chan]` | show the channel invite link |
@@ -103,7 +103,7 @@ and paths. `/help` prints the same list.
 | `/set [key [value]]` | show or change settings (see below) |
 | `/notify [#chan\|buffer] [all\|mentions\|none]` | how loud a buffer is; no level: show it |
 | `/members`, `/nicks` | show or hide the member list (also F2) |
-| `/goto N\|name`, `/buffer`, `/buf`, `/b`, `/N` | go to a buffer by number or name; a popup lists the matching buffers as you type |
+| `/goto N\|name`, `/N` | go to a buffer by number or name; a popup lists the matching buffers as you type |
 | `/clear` | clear this buffer's timeline |
 | **Misc** | |
 | `/peers` | meshirc peers and DHT state |

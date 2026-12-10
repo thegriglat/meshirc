@@ -244,7 +244,7 @@ Payload по `/meshirc/dm/1.0.0` = JSON `model.Body` (kind text/action/invite/bl
 /whois ник   /ignore [ник]   /unignore ник   /notify [#chan|буфер] [all|mentions|none]
 /away [текст]   /back   /ping [ник]   /retry [#chan]   /set [ключ [значение]]
 /art [имя [аргументы…]] | /art --init
-/goto N|имя (/buffer, /buf, /b, /N)   /clear   /help   /quit
+/goto N|имя (/N)   /clear   /help   /quit
 ```
 
 `/topic` без аргумента показывает тему (кто и когда поставил), `/topic -` снимает её; работает
@@ -278,7 +278,7 @@ Payload по `/meshirc/dm/1.0.0` = JSON `model.Body` (kind text/action/invite/bl
 и путей в `/share`, `/` в начале строки — список команд, `:` — выбор смайлика, F2 — список
 участников, Ctrl+G — вписывает `/goto `.
 
-Всплывающий список буферов (`bufpopup.go`): пока в строке `/goto текст` (`/buffer`, `/buf`, `/b`), над
+Всплывающий список буферов (`bufpopup.go`): пока в строке `/goto текст`, над
 вводом — буферы, в имени которых есть текст (без регистра, `#`/`@` необязательны): точное
 совпадение (и буфер N для числа), затем по префиксу, затем остальные, внутри — порядок сайдбара;
 номер и счётчик непрочитанного как в сайдбаре. Up/Down/Tab — выбор, Enter или щелчок — переход
