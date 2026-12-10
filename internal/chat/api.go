@@ -131,6 +131,10 @@ type Backend interface {
 	// (model.CheckBlock) first; the echoed message carries the normalized
 	// text.
 	Send(ctx context.Context, buffer, kind, text string) error
+	// Reply sends text to a channel as an answer to the cached message
+	// msgID of that channel (Message.ID): a text message carrying
+	// Body.Reply. The echoed message has Reply and Quote set.
+	Reply(ctx context.Context, buffer, msgID, text string) error
 	// Msg sends a DM to a nick or peer ID; returns the DM buffer name.
 	Msg(ctx context.Context, target, text string) (buffer string, err error)
 

@@ -109,6 +109,14 @@ func (m *Model) applyDeleted(ev chat.Event) {
 		e.deleted = true
 		e.changed()
 	}
+	// replies quoting it from the cache (it is not shown here) say so too
+	for _, it := range b.items {
+		if it.kind == itemMsg && it.msg.Reply == ev.Msg.ID && it.msg.Quote != nil {
+			q := *it.msg.Quote
+			q.Kind, q.Text = model.KindDeleted, ""
+			it.msg.Quote = &q
+		}
+	}
 	for _, it := range b.items {
 		if it.kind == itemMsg && it.msg.ID == ev.Msg.ID {
 			ph := *it.msg

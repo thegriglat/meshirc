@@ -147,6 +147,10 @@ CREATE TABLE notify_levels (
 	level  TEXT NOT NULL
 );
 `,
+	// 7: replies (model.Body.Reply): the ID of the answered message.
+	`
+ALTER TABLE messages ADD COLUMN reply TEXT NOT NULL DEFAULT '';
+`,
 }
 
 // Store is safe for concurrent use.
@@ -285,7 +289,7 @@ func (s *Store) Channels() ([]model.Channel, error) { // ordered by JoinedAt
 
 // --- messages ---
 
-const msgCols = `id, buffer, author, nick, kind, text, file_json, ts, clock, mine`
+const msgCols = `id, buffer, author, nick, kind, text, file_json, ts, clock, mine, reply`
 
 type scanner interface{ Scan(dest ...any) error }
 
@@ -297,7 +301,7 @@ func scanMessage(r scanner) (model.Message, error) {
 		clock    int64
 		mine     bool
 	)
-	if err := r.Scan(&m.ID, &m.Buffer, &m.Author, &m.Nick, &m.Kind, &m.Text, &fileJSON, &ts, &clock, &mine); err != nil {
+	if err := r.Scan(&m.ID, &m.Buffer, &m.Author, &m.Nick, &m.Kind, &m.Text, &fileJSON, &ts, &clock, &mine, &m.Reply); err != nil {
 		return m, err
 	}
 	if fileJSON.Valid {
@@ -325,10 +329,10 @@ func (s *Store) AddMessage(m model.Message) (bool, error) {
 		fileCID = m.File.CID
 	}
 	res, err := s.db.Exec(`INSERT INTO messages(`+msgCols+`, file_cid)
-		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO NOTHING`,
 		m.ID, m.Buffer, m.Author, m.Nick, m.Kind, m.Text, fileJSON,
-		toNanos(m.TS), int64(m.Clock), m.Mine, fileCID)
+		toNanos(m.TS), int64(m.Clock), m.Mine, m.Reply, fileCID)
 	if err != nil {
 		return false, err
 	}
@@ -376,7 +380,40 @@ func (s *Store) Messages(buffer string, limit int, before model.Cursor) ([]model
 		return nil, err
 	}
 	slices.Reverse(out)
+	if err := s.fillQuotes(buffer, out); err != nil {
+		return nil, err
+	}
 	return out, nil
+}
+
+// Quote returns what a reply shows of message id of buffer; ok is false if
+// it is not cached.
+func (s *Store) Quote(buffer, id string) (q model.Quote, ok bool, err error) {
+	err = s.db.QueryRow(`SELECT author, nick, kind, text FROM messages WHERE buffer = ? AND id = ?`,
+		buffer, id).Scan(&q.Author, &q.Nick, &q.Kind, &q.Text)
+	if errors.Is(err, sql.ErrNoRows) {
+		return model.Quote{}, false, nil
+	}
+	return q, err == nil, err
+}
+
+// fillQuotes sets Quote of the replies in msgs (all of buffer) whose
+// answered message is cached.
+func (s *Store) fillQuotes(buffer string, msgs []model.Message) error {
+	for i := range msgs {
+		m := &msgs[i]
+		if m.Reply == "" {
+			continue
+		}
+		q, ok, err := s.Quote(buffer, m.Reply)
+		if err != nil {
+			return err
+		}
+		if ok {
+			m.Quote = &q
+		}
+	}
+	return nil
 }
 
 // FindFile returns the newest message in buffer whose file CID equals cid or

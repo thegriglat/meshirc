@@ -47,6 +47,7 @@ const (
 	CmdClose   // Target: buffer to close ("" = current one)
 	CmdQuery   // Target: nick, nick·abcd or peer ID whose DM buffer to open
 	CmdArt     // Text: the arguments ("" = list, "--init", "name [args…]")
+	CmdReply   // Target: "nick", "nick·abcd" or "nick~N" (N-th newest message of nick); Text
 )
 
 // Command is the result of parsing one input line. Only the fields relevant
@@ -170,6 +171,14 @@ func ParseCommand(line string) (Command, error) {
 			return Command{}, usage("/msg target text")
 		}
 		return Command{Kind: CmdMsg, Target: target, Text: text}, nil
+
+	case "reply":
+		target, text := nextToken(rest)
+		text = strings.TrimSpace(text)
+		if target == "" || text == "" {
+			return Command{}, usage("/reply nick[~N] text")
+		}
+		return Command{Kind: CmdReply, Target: target, Text: text}, nil
 
 	case "me":
 		text := strings.TrimSpace(rest)

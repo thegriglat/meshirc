@@ -1062,6 +1062,8 @@ func (m *Model) execute(c Command) tea.Cmd {
 
 	case CmdDelete, CmdRekey:
 		return m.executeModeration(c)
+	case CmdReply:
+		return m.executeReply(c)
 
 	case CmdArt:
 		return m.executeArt(c)

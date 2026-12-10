@@ -54,8 +54,8 @@ type buffer struct {
 	title string // what the sidebar shows
 
 	items []*item
-	ids   map[string]bool
-	nicks map[string]bool // seen author nicks (completion)
+	ids   map[string]*item // message ID -> its line (kept after /clear)
+	nicks map[string]bool  // seen author nicks (completion)
 
 	public bool // channel without a secret (sidebar shows "pub")
 
@@ -79,7 +79,7 @@ type buffer struct {
 }
 
 func newBuffer(name, title string) *buffer {
-	return &buffer{name: name, title: title, ids: map[string]bool{}, nicks: map[string]bool{},
+	return &buffer{name: name, title: title, ids: map[string]*item{}, nicks: map[string]bool{},
 		fileByCID: map[string]*fileEntry{}, fileMsgs: map[string]*fileEntry{}, sharedFrom: map[string]string{}, xferLines: map[uint64]*item{}}
 }
 
@@ -139,14 +139,14 @@ func (b *buffer) insert(it *item) int {
 // addMessage inserts m unless its ID is already present. Returns the item or
 // nil for duplicates.
 func (b *buffer) addMessage(m model.Message, ownNick string) *item {
-	if m.ID != "" {
-		if b.ids[m.ID] {
-			return nil
-		}
-		b.ids[m.ID] = true
+	if m.ID != "" && b.ids[m.ID] != nil {
+		return nil
 	}
 	mm := m
 	it := &item{kind: itemMsg, ts: m.TS, msg: &mm}
+	if m.ID != "" {
+		b.ids[m.ID] = it
+	}
 	it.highlight = !m.Mine && mentions(m.Text, ownNick)
 	if mm.Kind == model.KindFile && mm.File != nil && mm.File.CID != "" {
 		it.file = b.registerFile(&mm)

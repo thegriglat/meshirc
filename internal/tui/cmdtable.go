@@ -54,6 +54,7 @@ var commands = []cmdSpec{
 	{name: "ping", bare: true, forms: []cmdForm{{"[nick]", "round trip time to a peer (in a DM: that peer)"}}},
 	{name: "retry", bare: true, arg: argChan, forms: []cmdForm{{"[#chan]", "search the DHT for peers now (no channel: all)"}}},
 	{name: "set", bare: true, forms: []cmdForm{{"[key [value]]", "settings: highlight, bell, downloads, autofetch (- resets)"}}},
+	{name: "reply", aliases: []string{"re"}, forms: []cmdForm{{"nick[~N] text", "answer nick's last (or N-th last) message here; it is quoted above yours"}}},
 	{name: "me", forms: []cmdForm{{"text", "action"}}},
 	{name: "invite", forms: []cmdForm{
 		{"nick [#chan]", "send an invite link by DM"},

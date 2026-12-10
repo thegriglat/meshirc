@@ -528,6 +528,10 @@ func (ch *channel) handleEntry(e *mlog.Entry) []*mlog.Entry {
 			ch.name, e.CID, e.Epoch, author)
 		return nil
 	}
+	if b.Reply != "" && (b.Kind != model.KindText && b.Kind != model.KindAction && b.Kind != model.KindBlock ||
+		!validReply(b.Reply)) {
+		b.Reply = "" // shown as a plain message
+	}
 	switch b.Kind {
 	case model.KindText, model.KindAction:
 		b.File, b.Rekey = nil, nil
@@ -579,6 +583,14 @@ func (ch *channel) message(e *mlog.Entry, b model.Body) model.Message {
 		TS:     b.TS,
 		Clock:  e.Clock,
 		Mine:   author == c.selfStr,
+		Reply:  b.Reply,
+	}
+	if msg.Reply != "" {
+		if q, ok, err := c.st.Quote(ch.name, msg.Reply); err != nil {
+			c.logf("chat: %s: quote: %v", ch.name, err)
+		} else if ok {
+			msg.Quote = &q
+		}
 	}
 	if b.Kind == model.KindRekey {
 		msg.Text, msg.File = ch.rekeyText(author, b.Rekey), nil

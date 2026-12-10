@@ -308,6 +308,35 @@ func (f *FakeBackend) Send(ctx context.Context, buffer, kind, text string) error
 	return nil
 }
 
+// Reply implements chat.Backend.
+func (f *FakeBackend) Reply(ctx context.Context, buffer, msgID, text string) error {
+	f.mu.Lock()
+	f.record("Reply %s %s %s", buffer, msgID, text)
+	if !strings.HasPrefix(buffer, "#") {
+		f.mu.Unlock()
+		return errors.New("replies work in channels only")
+	}
+	if _, ok := f.channels[buffer]; !ok {
+		f.mu.Unlock()
+		return fmt.Errorf("not in %s", buffer)
+	}
+	var q *model.Quote
+	for _, m := range f.msgs[buffer] {
+		if m.ID == msgID {
+			q = &model.Quote{Author: m.Author, Nick: m.Nick, Kind: m.Kind, Text: m.Text}
+		}
+	}
+	if q == nil {
+		f.mu.Unlock()
+		return errors.New("no such message to reply to")
+	}
+	m := f.store(model.Message{Buffer: buffer, Author: FakeSelfID, Nick: f.nick, Kind: model.KindText,
+		Text: text, Mine: true, Reply: msgID, Quote: q})
+	f.mu.Unlock()
+	f.emit(chat.Event{Type: chat.EvMessage, Buffer: buffer, Msg: &m})
+	return nil
+}
+
 // Msg implements chat.Backend.
 func (f *FakeBackend) Msg(ctx context.Context, target, text string) (string, error) {
 	f.mu.Lock()

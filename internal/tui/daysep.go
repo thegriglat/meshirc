@@ -84,6 +84,9 @@ func (m *Model) timelineRows(b *buffer, w int) ([]string, []*item) {
 				prevDay = dayKey(last.ts)
 			}
 		} else {
+			if it.kind == itemMsg && it.msg.Reply != "" {
+				add(nil, []string{b.quoteRow(it, w)})
+			}
 			add(it, it.render(w, m.nick))
 		}
 		if last == mark && i < len(b.items)-1 {

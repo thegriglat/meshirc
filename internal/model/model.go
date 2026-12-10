@@ -75,6 +75,10 @@ type Body struct {
 	// Away is set in DMs only (never in channel log entries, which are
 	// kept forever): the sender's away message, "" = not away.
 	Away string `json:"away,omitempty"`
+	// Reply is the ID (log entry CID) of the channel message this one
+	// answers; text, action and block only, never in DMs. Older clients
+	// ignore the field and show a plain message.
+	Reply string `json:"reply,omitempty"`
 }
 
 // Message is a decrypted, verified message as stored in the local cache and
@@ -90,6 +94,19 @@ type Message struct {
 	TS     time.Time // author's wall clock
 	Clock  uint64    // lamport clock of the log entry (0 for DMs)
 	Mine   bool      // sent by the local node
+	// Reply is the ID of the message this one answers ("" = none).
+	Reply string
+	// Quote is the answered message as cached when this one was loaded or
+	// received; nil if it was not cached then (or Reply is "").
+	Quote *Quote
+}
+
+// Quote is what a reply shows of the message it answers.
+type Quote struct {
+	Author string // peer ID
+	Nick   string
+	Kind   string // KindDeleted once its author retracted it
+	Text   string
 }
 
 // Cursor is a message's position in buffer order. Messages are ordered by

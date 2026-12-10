@@ -31,6 +31,7 @@ import (
 //	MSG <buffer> <nick·abcd>: <text>
 //	BLOCK <buffer> <nick·abcd> <n>      a block, then n lines "| <line>" (headless_art.go)
 //	ACTION <buffer> <nick·abcd> <text>
+//	QUOTE <buffer> <nick·abcd>: <text>  before the MSG/ACTION/BLOCK of a reply: what it answers ("?: " = not cached)
 //	FILE <buffer> <name> <size> <cid> <nick·abcd>   (name quoted if needed)
 //	INVITE <buffer> <nick·abcd> <link>
 //	NOTICE <buffer> <text>
@@ -336,7 +337,12 @@ func (h *headless) exec(ctx context.Context, line string) error {
 		}
 		h.printf("CONNECTED %d %s", len(ps), strings.Join(ids, " "))
 	case tui.CmdHelp:
-		h.printf("OK commands: /join /create /part /nick /msg /query /close /me /topic /invite /link /share /get /files /delete /rekey /whois /ignore /unignore /notify /away /back /ping /retry /set /art /who /peers /id /buffer /history /quit")
+		h.printf("OK commands: /join /create /part /nick /msg /query /close /me /reply /topic /invite /link /share /get /files /delete /rekey /whois /ignore /unignore /notify /away /back /ping /retry /set /art /who /peers /id /buffer /history /quit")
+	case tui.CmdReply:
+		if err := needBuf(); err != nil {
+			return err
+		}
+		return h.replyCmd(cctx, cmd.Target, cmd.Text)
 	case tui.CmdDelete:
 		if err := needBuf(); err != nil {
 			return err
@@ -475,23 +481,10 @@ func formatEvent(ev chat.Event) string {
 		if m.Buffer != "" {
 			buf = bufName(m.Buffer)
 		}
-		switch m.Kind {
-		case model.KindAction:
-			return fmt.Sprintf("ACTION %s %s %s", buf, who(m), escape(m.Text))
-		case model.KindFile:
-			if m.File == nil {
-				return fmt.Sprintf("FILE %s ? 0 ? %s", buf, who(m))
-			}
-			return fmt.Sprintf("FILE %s %s %d %s %s", buf, quoteIfNeeded(m.File.Name), m.File.Size, m.File.CID, who(m))
-		case model.KindBlock:
-			return formatBlock(buf, m)
-		case model.KindInvite:
-			return fmt.Sprintf("INVITE %s %s %s", buf, who(m), escape(m.Text))
-		case model.KindTopic:
-			return fmt.Sprintf("SETTOPIC %s %s %s", buf, who(m), escape(m.Text))
-		default:
-			return fmt.Sprintf("MSG %s %s: %s", buf, who(m), escape(m.Text))
+		if m.Reply != "" {
+			return quoteLine(buf, m) + "\n" + formatMsg(buf, m)
 		}
+		return formatMsg(buf, m)
 	case chat.EvNotice:
 		return fmt.Sprintf("NOTICE %s %s", buf, escape(ev.Text))
 	case chat.EvWarning:
@@ -541,4 +534,25 @@ func formatEvent(ev chat.Event) string {
 		}
 	}
 	return fmt.Sprintf("EVENT %d %s %s", ev.Type, buf, escape(ev.Text))
+}
+
+// formatMsg is the line(s) of message m of buffer buf.
+func formatMsg(buf string, m *model.Message) string {
+	switch m.Kind {
+	case model.KindAction:
+		return fmt.Sprintf("ACTION %s %s %s", buf, who(m), escape(m.Text))
+	case model.KindFile:
+		if m.File == nil {
+			return fmt.Sprintf("FILE %s ? 0 ? %s", buf, who(m))
+		}
+		return fmt.Sprintf("FILE %s %s %d %s %s", buf, quoteIfNeeded(m.File.Name), m.File.Size, m.File.CID, who(m))
+	case model.KindBlock:
+		return formatBlock(buf, m)
+	case model.KindInvite:
+		return fmt.Sprintf("INVITE %s %s %s", buf, who(m), escape(m.Text))
+	case model.KindTopic:
+		return fmt.Sprintf("SETTOPIC %s %s %s", buf, who(m), escape(m.Text))
+	default:
+		return fmt.Sprintf("MSG %s %s: %s", buf, who(m), escape(m.Text))
+	}
 }
