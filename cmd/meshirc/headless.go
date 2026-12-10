@@ -156,7 +156,7 @@ func (h *headless) exec(ctx context.Context, line string) error {
 				}
 				limit = v
 			}
-			msgs, err := c.History(h.cur, limit, 0)
+			msgs, err := c.History(h.cur, limit, model.Cursor{})
 			if err != nil {
 				return err
 			}

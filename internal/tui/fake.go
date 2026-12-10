@@ -94,6 +94,13 @@ func (f *FakeBackend) store(m model.Message) model.Message {
 	if m.Kind == "" {
 		m.Kind = model.KindText
 	}
+	if m.Clock == 0 && strings.HasPrefix(m.Buffer, "#") {
+		// like a log entry: 1 + the highest clock seen in the channel
+		for _, o := range f.msgs[m.Buffer] {
+			m.Clock = max(m.Clock, o.Clock)
+		}
+		m.Clock++
+	}
 	f.msgs[m.Buffer] = append(f.msgs[m.Buffer], m)
 	return m
 }
@@ -358,15 +365,15 @@ func (f *FakeBackend) Get(ctx context.Context, buffer, cidOrPrefix, dir string) 
 }
 
 // History implements chat.Backend.
-func (f *FakeBackend) History(buffer string, limit int, beforeUnixNano int64) ([]model.Message, error) {
+func (f *FakeBackend) History(buffer string, limit int, before model.Cursor) ([]model.Message, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	all := append([]model.Message(nil), f.msgs[buffer]...)
-	sort.SliceStable(all, func(i, j int) bool { return all[i].TS.Before(all[j].TS) })
-	if beforeUnixNano != 0 {
+	sort.SliceStable(all, func(i, j int) bool { return all[i].Cursor().Compare(all[j].Cursor()) < 0 })
+	if !before.IsZero() {
 		n := 0
 		for _, m := range all {
-			if m.TS.UnixNano() < beforeUnixNano {
+			if m.Cursor().Compare(before) < 0 {
 				all[n] = m
 				n++
 			}

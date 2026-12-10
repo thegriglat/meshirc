@@ -146,17 +146,11 @@ func (m *Model) loadChannelsCmd() tea.Cmd {
 	return func() tea.Msg { return channelsMsg{b.Channels()} }
 }
 
-func (m *Model) historyCmd(buf string, before time.Time) tea.Cmd {
+func (m *Model) historyCmd(buf string, before model.Cursor) tea.Cmd {
 	b := m.b
 	older := !before.IsZero()
-	var bn int64
-	if older {
-		// +1ns: include messages sharing the oldest timestamp; dupes are
-		// dropped by ID.
-		bn = before.UnixNano() + 1
-	}
 	return func() tea.Msg {
-		msgs, err := b.History(buf, historyPage, bn)
+		msgs, err := b.History(buf, historyPage, before)
 		return historyMsg{buffer: buf, msgs: msgs, older: older, err: err}
 	}
 }
@@ -347,7 +341,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		var cmds []tea.Cmd
 		for _, c := range msg.chans {
 			if _, created := m.ensure(c.Name); created {
-				cmds = append(cmds, m.historyCmd(c.Name, time.Time{}))
+				cmds = append(cmds, m.historyCmd(c.Name, model.Cursor{}))
 			}
 		}
 		return m, tea.Batch(cmds...)
@@ -368,7 +362,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		b, created := m.ensure(msg.buffer)
 		var cmd tea.Cmd
 		if created && !b.isStatus() {
-			cmd = m.historyCmd(msg.buffer, time.Time{})
+			cmd = m.historyCmd(msg.buffer, model.Cursor{})
 		}
 		if msg.focus {
 			m.focusName(msg.buffer)
@@ -439,7 +433,7 @@ func (m *Model) handleEvent(ev chat.Event) tea.Cmd {
 			m.focusName(ev.Buffer)
 		}
 		if created {
-			return m.historyCmd(ev.Buffer, time.Time{})
+			return m.historyCmd(ev.Buffer, model.Cursor{})
 		}
 	case chat.EvParted:
 		m.closeBuffer(ev.Buffer)
@@ -571,16 +565,9 @@ func (m *Model) pageUp() tea.Cmd {
 	b.scroll = min(b.scroll+page, ms)
 	if atTop && !b.isStatus() && !b.loadingOlder && !b.noMoreHistory {
 		b.loadingOlder = true
-		return m.historyCmd(b.name, b.oldestTSOrNow())
+		return m.historyCmd(b.name, b.oldestCursor())
 	}
 	return nil
-}
-
-func (b *buffer) oldestTSOrNow() time.Time {
-	if t := b.oldestTS(); !t.IsZero() {
-		return t
-	}
-	return time.Now()
 }
 
 func (m *Model) pageDown() {

@@ -290,7 +290,7 @@ func TestChannels(t *testing.T) {
 	}
 
 	// History from the cache.
-	h, err := b.History("#secret", 10, 0)
+	h, err := b.History("#secret", 10, model.Cursor{})
 	if err != nil || len(h) != 3 {
 		t.Fatalf("history = %+v, %v", h, err)
 	}
@@ -361,7 +361,7 @@ func TestCatchUpAndRestart(t *testing.T) {
 	if c2.has(isMsg("#hist", "early 0")) {
 		t.Fatal("old message re-emitted after restart")
 	}
-	h, err := c2.History("#hist", 0, 0)
+	h, err := c2.History("#hist", 0, model.Cursor{})
 	if err != nil || len(h) != 8 {
 		t.Fatalf("history after restart: %d %v", len(h), err)
 	}

@@ -2,7 +2,10 @@
 // It has no dependencies on other meshirc packages.
 package model
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // Message kinds.
 const (
@@ -50,6 +53,37 @@ type Message struct {
 	TS     time.Time // author's wall clock
 	Clock  uint64    // lamport clock of the log entry (0 for DMs)
 	Mine   bool      // sent by the local node
+}
+
+// Cursor is a message's position in buffer order. Messages are ordered by
+// (Clock, TS, ID): the Lamport clock of the log entry first, so a reply always
+// sorts after what its author had seen even if wall clocks disagree; the
+// author's wall clock and the ID only break ties between concurrent entries.
+// DMs have Clock 0 and so are ordered by TS. The zero Cursor means "none".
+type Cursor struct {
+	Clock uint64
+	TS    time.Time
+	ID    string
+}
+
+// Cursor returns the ordering key of m.
+func (m Message) Cursor() Cursor { return Cursor{Clock: m.Clock, TS: m.TS, ID: m.ID} }
+
+// IsZero reports whether c is the zero Cursor.
+func (c Cursor) IsZero() bool { return c.Clock == 0 && c.TS.IsZero() && c.ID == "" }
+
+// Compare returns -1, 0 or +1 as c sorts before, equal to or after d.
+func (c Cursor) Compare(d Cursor) int {
+	switch {
+	case c.Clock < d.Clock:
+		return -1
+	case c.Clock > d.Clock:
+		return 1
+	}
+	if r := c.TS.Compare(d.TS); r != 0 {
+		return r
+	}
+	return strings.Compare(c.ID, d.ID)
 }
 
 // Channel is a joined channel as persisted locally.
