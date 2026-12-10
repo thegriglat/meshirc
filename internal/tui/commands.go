@@ -92,6 +92,11 @@ var helpLines = []string{
 	"  /open [N]               open file N with its program (downloads it first)",
 	"  /files [all] [text]     list the files of this buffer (all: of every buffer),",
 	"                          only those whose name contains text; click a line to get it",
+	"  /away [text]            mark yourself away (no text, or /back: back again)",
+	"  /ping [nick]            round trip time to a peer (in a DM: that peer)",
+	"  /retry [#chan]          search the DHT for peers now (no channel: all)",
+	"  /set [key [value]]      settings: highlight, bell, downloads, autofetch",
+	"                          (/set alone lists them; value - resets)",
 	"  /who [#chan]  /peers  /clear  /help  /quit",
 	"keys: Ctrl+N/Ctrl+P or Alt+1..9 switch buffers, PgUp/PgDn scroll,",
 	"      Tab completes nicks and /share paths, Up/Down input history, Ctrl+C quits",
@@ -300,6 +305,9 @@ func ParseCommand(line string) (Command, error) {
 		return Command{Kind: CmdClear}, nil
 	case "":
 		return Command{}, errors.New("empty command (use // to send a line starting with /)")
+	}
+	if c, ok, err := parseMisc(name, rest, args); ok {
+		return c, err
 	}
 	return Command{}, fmt.Errorf("unknown command /%s (try /help)", name)
 }

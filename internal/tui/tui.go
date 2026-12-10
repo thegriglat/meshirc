@@ -11,7 +11,7 @@ import (
 // /quit) calls b.Close.
 func Run(b chat.Backend) error {
 	m := newModel(b, true)
-	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithMouseCellMotion())
+	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithMouseCellMotion(), tea.WithReportFocus())
 	_, err := p.Run()
 	return err
 }

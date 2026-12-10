@@ -202,6 +202,21 @@ func TestHeadlessSmoke(t *testing.T) {
 	b.wait(`^WHO #smoke bob·\S{4} alice·\S{4}$`)
 	b.send("/bogus")
 	b.wait(`^ERROR \* unknown command`)
+
+	a.send("/away lunch")
+	a.wait(`^AWAY ` + aid + ` lunch$`)
+	b.wait(`^AWAY ` + aid + ` lunch$`)
+	b.send("/ping alice")
+	b.wait(`^PONG ` + aid + ` \d+ direct$`)
+	b.send("/retry")
+	b.wait(`^ERROR \* .*no DHT`)
+	b.send("/set autofetch 7")
+	b.wait(`^SET autofetch 7$`)
+	b.send("/set bell loud")
+	b.wait(`^ERROR \* bell: want on or off`)
+	// --downloads given: the setting is saved but the flag stays in effect
+	b.send("/set downloads /tmp")
+	b.wait(`^SET downloads .*/dl$`)
 	b.send("/quit")
 	select {
 	case <-b.done:

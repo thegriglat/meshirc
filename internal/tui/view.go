@@ -166,6 +166,9 @@ func (m *Model) statusBar() string {
 		{" " + displayNick(m.nick, m.selfID), lipgloss.NewStyle().Foreground(nickColor(m.selfID, m.nick)).Bold(true)},
 		{"  " + fmt.Sprintf("%d peers", m.peers[""]), lipgloss.NewStyle()},
 	}
+	if m.misc.away != "" {
+		left = append(left, seg{"  away", styleDim})
+	}
 	if l.sideW == 0 {
 		left = append(left, seg{fmt.Sprintf("  [%d] %s", m.cur+1, b.title), lipgloss.NewStyle().Bold(true)})
 	}

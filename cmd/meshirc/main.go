@@ -44,6 +44,8 @@ type config struct {
 	connect   multiFlag
 	downloads string
 	headless  bool
+
+	downloadsSet bool // --downloads was given: it beats /set downloads
 }
 
 func main() {
@@ -55,10 +57,11 @@ func main() {
 	flag.BoolVar(&cfg.noMDNS, "no-mdns", false, "disable mDNS LAN discovery")
 	flag.BoolVar(&cfg.noDHT, "no-dht", false, "disable the public DHT (no internet discovery)")
 	flag.Var(&cfg.connect, "connect", "multiaddr or peer ID to connect to at startup (repeatable)")
-	flag.StringVar(&cfg.downloads, "downloads", defaultDownloads(), "default directory for /get")
+	flag.StringVar(&cfg.downloads, "downloads", defaultDownloads(), "default directory for /get (overrides /set downloads)")
 	flag.BoolVar(&cfg.headless, "headless", false, "no TUI: commands on stdin, events on stdout")
 	flag.BoolVar(&showVersion, "version", false, "print version and exit")
 	flag.Parse()
+	flag.Visit(func(f *flag.Flag) { cfg.downloadsSet = cfg.downloadsSet || f.Name == "downloads" })
 	if showVersion {
 		fmt.Println("meshirc", version)
 		return
@@ -140,8 +143,9 @@ func run(cfg config) error {
 
 	client, err := chat.New(startCtx, chat.Options{
 		Node: n, Store: st, Keys: k, Nick: nick,
-		DownloadDir: cfg.downloads,
-		Logf:        chat.StdLogf(logger),
+		DownloadDir:      cfg.downloads,
+		DownloadDirFixed: cfg.downloadsSet,
+		Logf:             chat.StdLogf(logger),
 	})
 	if err != nil {
 		return err

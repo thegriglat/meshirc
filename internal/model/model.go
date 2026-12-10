@@ -20,6 +20,10 @@ const (
 	// KindDeleted is never sent: a cached message whose author retracted it
 	// (tombstone) becomes a placeholder of this kind, without text or file.
 	KindDeleted = "deleted"
+	// KindAway is DM only and never cached: the automatic reply of an
+	// away user to the first message of each peer, Body.Text = the away
+	// message.
+	KindAway = "away"
 )
 
 // FileRef describes an encrypted file stored in IPFS.
@@ -61,6 +65,9 @@ type Body struct {
 	Age string `json:"age,omitempty"`
 	// Rekey is set for KindRekey.
 	Rekey *Rekey `json:"rekey,omitempty"`
+	// Away is set in DMs only (never in channel log entries, which are
+	// kept forever): the sender's away message, "" = not away.
+	Away string `json:"away,omitempty"`
 }
 
 // Message is a decrypted, verified message as stored in the local cache and

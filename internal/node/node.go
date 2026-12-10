@@ -107,6 +107,8 @@ type Node struct {
 	topics   map[*topic]struct{}
 	closeErr error
 
+	retries retryHub // Retry requests to running Rendezvous loops (retry.go)
+
 	// peers is the gossipsub peer filter. It has its own lock: the filter
 	// runs on the pubsub event loop, which n.mu holders (Join) wait for.
 	peers *peerAllow
@@ -439,6 +441,7 @@ func (n *Node) Rendezvous(ctx context.Context, topic string, namespaces func(now
 	stop := context.AfterFunc(n.ctx, cancel)
 	disc := drouting.NewRoutingDiscovery(n.dht)
 	n.peers.register(topic)
+	kick := n.retries.add(topic, rctx.Done())
 
 	n.bg.Add(2)
 	go func() {
@@ -450,6 +453,7 @@ func (n *Node) Rendezvous(ctx context.Context, topic string, namespaces func(now
 		defer stop()
 		defer cancel()
 		defer n.peers.unregister(topic)
+		defer n.retries.remove(topic, kick)
 		// Look often at first (the DHT is still warming up and the other side
 		// may not have advertised yet), then settle down.
 		delays := []time.Duration{3 * time.Second, 5 * time.Second, 10 * time.Second, 10 * time.Second, 15 * time.Second, 20 * time.Second}
@@ -458,14 +462,20 @@ func (n *Node) Rendezvous(ctx context.Context, topic string, namespaces func(now
 			if i < len(delays) {
 				d = delays[i]
 			}
+			var reqs []retryReq
 			select {
 			case <-rctx.Done():
 				return
 			case <-time.After(d):
+			case r := <-kick.c:
+				reqs = kick.drain(r) // a /retry: search now, keep the schedule
+				i--
 			}
+			var found []peer.ID
 			for _, ns := range namespaces(time.Now()) {
-				n.findAndConnect(rctx, disc, topic, ns)
+				found = append(found, n.findAndConnect(rctx, disc, topic, ns)...)
 			}
+			answerRetries(reqs, found)
 		}
 	}()
 }
@@ -560,21 +570,23 @@ func (n *Node) advertiseLoop(ctx context.Context, disc *drouting.RoutingDiscover
 	}
 }
 
-func (n *Node) findAndConnect(ctx context.Context, disc *drouting.RoutingDiscovery, topic, ns string) {
+// findAndConnect looks up the peers advertising ns, allows them on topic
+// and connects to them; it returns the peers found (connected or not).
+func (n *Node) findAndConnect(ctx context.Context, disc *drouting.RoutingDiscovery, topic, ns string) []peer.ID {
 	fctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	peers, err := disc.FindPeers(fctx, ns)
 	if err != nil {
 		n.logf("node: find %s: %v", shortNS(ns), err)
-		return
+		return nil
 	}
 	var wg sync.WaitGroup
-	found := 0
+	var found []peer.ID
 	for ai := range peers {
 		if ai.ID == "" || ai.ID == n.host.ID() {
 			continue
 		}
-		found++
+		found = append(found, ai.ID)
 		n.peers.allow(topic, ai.ID)
 		if n.host.Network().Connectedness(ai.ID) == network.Connected {
 			continue
@@ -605,9 +617,10 @@ func (n *Node) findAndConnect(ctx context.Context, disc *drouting.RoutingDiscove
 		}(ai)
 	}
 	wg.Wait()
-	if found > 0 {
-		n.logf("node: find %s: %d peer(s)", shortNS(ns), found)
+	if len(found) > 0 {
+		n.logf("node: find %s: %d peer(s)", shortNS(ns), len(found))
 	}
+	return found
 }
 
 func shortNS(ns string) string {

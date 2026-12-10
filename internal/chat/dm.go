@@ -92,6 +92,7 @@ func (c *Client) sendDM(ctx context.Context, p peer.ID, kind, text string) error
 		return ErrClosed
 	}
 	b := c.body(kind, text)
+	b.Away = c.Away()
 	data, err := json.Marshal(b)
 	if err != nil {
 		return err
@@ -151,6 +152,9 @@ func (c *Client) handleDM(m node.DirectMsg) {
 	}
 	switch b.Kind {
 	case model.KindText, model.KindAction, model.KindInvite:
+	case model.KindAway:
+		c.handleAwayDM(m.From, b)
+		return
 	default:
 		c.logf("chat: dm of kind %q from %s ignored", b.Kind, m.From)
 		return
@@ -174,6 +178,7 @@ func (c *Client) handleDM(m node.DirectMsg) {
 	}
 	c.openDM(from)
 	c.emit(Event{Type: EvMessage, Buffer: msg.Buffer, Msg: &msg})
+	c.afterDM(m.From, b, ts)
 }
 
 // Invite implements Backend (see the Backend doc for the target forms).
