@@ -40,6 +40,11 @@ func TestParseCommand(t *testing.T) {
 		{"/create", Command{}, "usage: /create"},
 		{"/create a b", Command{}, "usage: /create"},
 
+		{"/accept", Command{Kind: CmdAccept}, ""},
+		{"/accept badboys", Command{Kind: CmdAccept, Channel: "#badboys"}, ""},
+		{"/ACCEPT #badboys", Command{Kind: CmdAccept, Channel: "#badboys"}, ""},
+		{"/accept #a #b", Command{}, "usage: /accept"},
+
 		{"/part", Command{Kind: CmdPart}, ""},
 		{"/part go", Command{Kind: CmdPart, Channel: "#go"}, ""},
 		{"/part #a #b", Command{}, "usage: /part"},

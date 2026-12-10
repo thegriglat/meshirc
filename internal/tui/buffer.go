@@ -2,7 +2,6 @@ package tui
 
 import (
 	"fmt"
-	"hash/fnv"
 	"math"
 	"sort"
 	"strings"
@@ -32,6 +31,7 @@ type item struct {
 	msg       *model.Message // itemMsg only
 	text      string         // non-message items
 	highlight bool
+	accepted  bool // KindInvite: already accepted with /accept or a click
 
 	// render cache
 	cacheW    int
@@ -230,162 +230,6 @@ func humanSize(n int64) string {
 		exp++
 	}
 	return fmt.Sprintf("%.1f %ciB", float64(n)/float64(div), "KMGTPE"[exp])
-}
-
-// --- styles ---
-
-var (
-	styleDim       = lipgloss.NewStyle().Foreground(lipgloss.Color("244"))
-	styleErr       = lipgloss.NewStyle().Foreground(lipgloss.Color("9"))
-	styleHighlight = lipgloss.NewStyle().Foreground(lipgloss.Color("11")).Bold(true)
-	styleFile      = lipgloss.NewStyle().Foreground(lipgloss.Color("14"))
-	styleSep       = lipgloss.NewStyle().Foreground(lipgloss.Color("240"))
-	styleBar       = lipgloss.NewStyle().Background(lipgloss.Color("236")).Foreground(lipgloss.Color("252"))
-	styleCurBuf    = lipgloss.NewStyle().Reverse(true)
-	styleHLBuf     = lipgloss.NewStyle().Foreground(lipgloss.Color("13")).Bold(true)
-	styleUnreadBuf = lipgloss.NewStyle().Bold(true)
-	styleActBuf    = lipgloss.NewStyle().Foreground(lipgloss.Color("250"))
-
-	nickPalette = []string{"1", "2", "3", "4", "5", "6", "9", "10", "12", "13", "14", "33", "39", "70", "105", "130", "166", "172", "202", "208"}
-)
-
-func nickStyle(authorID string, mine bool) lipgloss.Style {
-	h := fnv.New32a()
-	_, _ = h.Write([]byte(authorID))
-	s := lipgloss.NewStyle().Foreground(lipgloss.Color(nickPalette[h.Sum32()%uint32(len(nickPalette))]))
-	if mine {
-		s = s.Bold(true)
-	}
-	return s
-}
-
-const nickCol = 14 // nick column width when the pane is wide enough
-
-// render returns the wrapped, styled lines of it for width w.
-func (it *item) render(w int, ownNick string) []string {
-	if w < 1 {
-		w = 1
-	}
-	if it.cache != nil && it.cacheW == w && it.cacheNick == ownNick {
-		return it.cache
-	}
-	if it.kind == itemLink {
-		it.cache, it.cacheW, it.cacheNick = renderLink(it.text, w), w, ownNick
-		return it.cache
-	}
-	ts := it.ts.Local().Format("15:04")
-	var prefix, body string
-	var bodyStyle lipgloss.Style
-
-	switch it.kind {
-	case itemMsg:
-		m := it.msg
-		nick := displayNick(m.Nick, m.Author)
-		ns := nickStyle(m.Author, m.Mine)
-		switch m.Kind {
-		case model.KindAction:
-			prefix = ts + " " + styleDim.Render("*") + " "
-			body = nick + " " + sanitize(m.Text)
-			bodyStyle = lipgloss.NewStyle().Italic(true)
-		default:
-			pad := ""
-			if w >= 50 {
-				if n := lipgloss.Width(nick); n < nickCol {
-					pad = strings.Repeat(" ", nickCol-n)
-				}
-			}
-			prefix = ts + " " + pad + ns.Render(nick) + " " + styleSep.Render("│") + " "
-			switch m.Kind {
-			case model.KindFile:
-				body = fileLine(m.File)
-				bodyStyle = styleFile
-			case model.KindInvite:
-				link := sanitize(m.Text)
-				body = "invites you: " + link + "  — /join " + link
-				bodyStyle = styleFile
-			case model.KindSystem:
-				body = sanitize(m.Text)
-				bodyStyle = styleDim
-			default:
-				body = sanitize(m.Text)
-			}
-		}
-	case itemNotice:
-		prefix = ts + " " + styleDim.Render("--") + " "
-		body, bodyStyle = it.text, styleDim
-	case itemError:
-		prefix = ts + " " + styleErr.Render("!!") + " "
-		body, bodyStyle = it.text, styleErr
-	case itemTransfer:
-		prefix = ts + " " + styleFile.Render("⇅") + " "
-		body, bodyStyle = it.text, styleFile
-	}
-	if it.highlight {
-		bodyStyle = styleHighlight
-	}
-
-	pw := lipgloss.Width(prefix)
-	indent := pw
-	if w-pw < 12 {
-		indent = 0
-	}
-	var lines []string
-	if indent > 0 {
-		for i, l := range wrap(body, w-indent) {
-			if i == 0 {
-				lines = append(lines, prefix+bodyStyle.Render(l))
-			} else {
-				lines = append(lines, strings.Repeat(" ", indent)+bodyStyle.Render(l))
-			}
-		}
-	} else {
-		// too narrow for a hanging indent: wrap the prefix together with
-		// the body, unstyled prefix to keep wrapping exact.
-		plain := stripANSI(prefix) + body
-		for _, l := range wrap(plain, w) {
-			lines = append(lines, bodyStyle.Render(l))
-		}
-	}
-	it.cache, it.cacheW, it.cacheNick = lines, w, ownNick
-	return lines
-}
-
-// renderLink splits link into chunks of exactly w cells (the last may be
-// shorter) starting at column 0, so selecting the rows copies the whole link
-// with nothing inserted but line breaks.
-func renderLink(link string, w int) []string {
-	var lines []string
-	var cur strings.Builder
-	cw := 0
-	for _, r := range link {
-		rw := lipgloss.Width(string(r))
-		if cw > 0 && cw+rw > w {
-			lines = append(lines, styleFile.Render(cur.String()))
-			cur.Reset()
-			cw = 0
-		}
-		cur.WriteRune(r)
-		cw += rw
-	}
-	if cur.Len() > 0 || len(lines) == 0 {
-		lines = append(lines, styleFile.Render(cur.String()))
-	}
-	return lines
-}
-
-func fileLine(f *model.FileRef) string {
-	if f == nil {
-		return "[file] (missing reference)"
-	}
-	cid := sanitize(f.CID)
-	short, get := cid, cid
-	if len(short) > 10 {
-		short = short[:10]
-	}
-	if len(get) > 16 {
-		get = get[:16]
-	}
-	return fmt.Sprintf("[file] %s (%s) cid:%s  — /get %s", sanitize(f.Name), humanSize(f.Size), short, get)
 }
 
 // wrap soft-wraps plain (unstyled) text to width w; long words are broken.

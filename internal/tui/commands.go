@@ -33,6 +33,7 @@ const (
 	CmdHelp
 	CmdQuit
 	CmdClear
+	CmdAccept // Channel ("" = newest pending invite, current buffer first)
 )
 
 // Command is the result of parsing one input line. Only the fields relevant
@@ -71,11 +72,14 @@ var helpLines = []string{
 	"                          make an addressed link to pass on yourself",
 	"  /id                     show your ID card (for others' /invite)",
 	"  /link [#chan]           show the channel invite link",
+	"  /accept [#chan]         accept the newest invite (or the one to #chan)",
 	"  /share path             share a file to the current channel",
 	"  /get <cid|prefix> [dir] download a shared file",
 	"  /who [#chan]  /peers  /clear  /help  /quit",
 	"keys: Ctrl+N/Ctrl+P or Alt+1..9 switch buffers, PgUp/PgDn scroll,",
 	"      Tab completes nicks, Up/Down input history, Ctrl+C quits",
+	"mouse: click a buffer to switch, click an invite to accept it, wheel scrolls;",
+	"       hold Shift while dragging to select and copy text",
 }
 
 // ParseCommand parses one input line into a Command. Lines not starting with
@@ -130,6 +134,9 @@ func ParseCommand(line string) (Command, error) {
 
 	case "part", "leave":
 		return optChannel(CmdPart, args, "/part [#chan]")
+
+	case "accept":
+		return optChannel(CmdAccept, args, "/accept [#chan]")
 
 	case "link":
 		return optChannel(CmdLink, args, "/link [#chan]")

@@ -12,38 +12,36 @@ func (m *Model) View() string {
 	if m.quitting || m.width <= 0 || m.height <= 0 {
 		return ""
 	}
-	var rows []string
-	if th := m.timelineHeight(); th > 0 {
-		rows = append(rows, m.mainRows(th)...)
+	l := m.layout()
+	rows := make([]string, 0, l.h)
+	if l.headerY >= 0 {
+		rows = append(rows, m.headerBar(l))
 	}
-	if m.height >= 2 {
+	if l.mainH > 0 {
+		rows = append(rows, m.mainRows(l)...)
+	}
+	if l.statusY >= 0 {
 		rows = append(rows, m.statusBar())
 	}
-	rows = append(rows, fit(m.input.View(), m.width))
+	m.input.Placeholder = m.placeholder()
+	rows = append(rows, fit(m.input.View(), l.w))
 	return strings.Join(rows, "\n")
 }
 
-// mainRows renders sidebar + timeline, exactly th rows.
-func (m *Model) mainRows(th int) []string {
-	b := m.current()
-	tw, sw := m.timelineWidth(), m.sidebarWidth()
-	lines := m.bufferLines(b)
-	m.clampScroll(b)
-	end := len(lines) - b.scroll
-	start := max(end-th, 0)
-	vis := lines[start:end]
-
-	side := m.sidebarRows(th, sw)
-	rows := make([]string, th)
-	pad := th - len(vis)
+// mainRows renders sidebar │ timeline, exactly l.mainH rows.
+func (m *Model) mainRows(l layout) []string {
+	win := m.timelineWindow(l)
+	side := m.sidebarRows(l)
+	sep := styleSep.Render(colSep) + " "
+	rows := make([]string, l.mainH)
 	for i := range rows {
 		tl := ""
-		if i >= pad {
-			tl = vis[i-pad]
+		if i >= win.pad {
+			tl = win.lines[win.start+i-win.pad]
 		}
-		tl = fit(tl, tw)
-		if sw > 0 {
-			rows[i] = fit(side[i], sw) + styleSep.Render("│") + tl
+		tl = fit(tl, l.tlW)
+		if l.sideW > 0 {
+			rows[i] = side[i] + sep + tl
 		} else {
 			rows[i] = tl
 		}
@@ -51,68 +49,145 @@ func (m *Model) mainRows(th int) []string {
 	return rows
 }
 
-func (m *Model) sidebarRows(th, sw int) []string {
-	rows := make([]string, th)
-	if sw <= 0 {
+// sidebarRows renders the buffer list, l.mainH rows of exactly l.sideW
+// cells: "▌1 #chan      3 ", the current buffer on a highlighted
+// background, unread counts as a badge (orange with "!" on a mention or DM).
+func (m *Model) sidebarRows(l layout) []string {
+	rows := make([]string, l.mainH)
+	if l.sideW <= 0 {
 		return rows
 	}
-	// keep the current buffer visible when the list is taller than the pane
-	off := 0
-	if m.cur >= th {
-		off = m.cur - th + 1
-	}
-	for i := 0; i < th && off+i < len(m.buffers); i++ {
-		idx := off + i
+	blank := strings.Repeat(" ", l.sideW)
+	for i := range rows {
+		idx := l.sideOff + i
+		if idx >= len(m.buffers) {
+			rows[i] = blank
+			continue
+		}
 		b := m.buffers[idx]
+		base := lipgloss.NewStyle()
+		marker := " "
+		if idx == m.cur {
+			base, marker = styleSel, "▌"
+		}
 		num := " "
 		if idx < 9 {
 			num = fmt.Sprint(idx + 1)
 		}
-		label := num + " " + b.title
-		suffix := ""
-		switch {
-		case b.unread > 0:
-			suffix = fmt.Sprintf(" %d", b.unread)
-		case b.activity:
-			suffix = " ·"
+		var right []seg
+		if b.unread > 0 {
+			badge, bs := fmt.Sprintf(" %d ", b.unread), styleBadge
+			if b.highlight {
+				badge, bs = fmt.Sprintf(" %d! ", b.unread), styleBadgeHL
+			}
+			right = []seg{{badge, bs}, {" ", lipgloss.NewStyle()}}
 		}
-		if b.highlight {
-			suffix += "!"
-		}
-		label = truncate(label, sw-lipgloss.Width(suffix)) + suffix
-		label = fit(label, sw)
+		title := lipgloss.NewStyle()
 		switch {
 		case idx == m.cur:
-			label = styleCurBuf.Render(label)
+			title = title.Bold(true)
 		case b.highlight:
-			label = styleHLBuf.Render(label)
+			title = title.Foreground(colHighlight).Bold(true)
 		case b.unread > 0:
-			label = styleUnreadBuf.Render(label)
+			title = title.Foreground(colText).Bold(true)
 		case b.activity:
-			label = styleActBuf.Render(label)
+			title = title.Foreground(colText)
 		default:
-			label = styleDim.Render(label)
+			title = title.Foreground(colDim)
 		}
-		rows[i] = label
+		avail := l.sideW - sidebarPrefix - lipgloss.Width(segsText(right))
+		left := []seg{
+			{marker, styleMarker},
+			{num, styleDim},
+			{" ", lipgloss.NewStyle()},
+			{truncate(b.title, max(avail, 1)), title},
+		}
+		rows[i] = renderBar(l.sideW, base, left, right)
 	}
 	return rows
 }
 
+func segsText(ss []seg) string {
+	var sb strings.Builder
+	for _, s := range ss {
+		sb.WriteString(s.s)
+	}
+	return sb.String()
+}
+
+// headerBar is the top row: the app name above the sidebar, then the
+// current buffer's title and a short description.
+func (m *Model) headerBar(l layout) string {
+	b := m.current()
+	var left []seg
+	if l.sideW > 0 {
+		left = append(left, seg{fit(" meshirc", l.sideW), styleAccent}, seg{colSep, styleSep.Foreground(colFaint)})
+	}
+	left = append(left, seg{" " + b.title, lipgloss.NewStyle().Bold(true).Foreground(colText)})
+	var info string
+	switch {
+	case b.isChannel():
+		info = fmt.Sprintf("%d in channel", m.peers[b.name])
+	case b.isDM():
+		info = "direct message, both sides must be online"
+	default:
+		info = "server messages and notices"
+	}
+	left = append(left, seg{"  " + info, styleDim})
+	return renderBar(l.w, styleBar, left, nil)
+}
+
+// statusBar is the row above the input: own nick, peers, activity of
+// hidden buffers and the scroll state.
 func (m *Model) statusBar() string {
 	b := m.current()
-	parts := []string{" " + b.title}
-	if b.isChannel() {
-		parts = append(parts, fmt.Sprintf("%d in channel", m.peers[b.name]))
+	l := m.layout()
+	left := []seg{
+		{" " + displayNick(m.nick, m.selfID), lipgloss.NewStyle().Foreground(nickColor(m.selfID, m.nick)).Bold(true)},
+		{"  " + fmt.Sprintf("%d peers", m.peers[""]), lipgloss.NewStyle()},
 	}
-	parts = append(parts, fmt.Sprintf("%d peers", m.peers[""]))
-	parts = append(parts, displayNick(m.nick, m.selfID))
-	if b.scroll > 0 {
-		parts = append(parts, fmt.Sprintf("-- scrolled %d --", b.scroll))
+	if l.sideW == 0 {
+		left = append(left, seg{fmt.Sprintf("  [%d] %s", m.cur+1, b.title), lipgloss.NewStyle().Bold(true)})
 	}
+	if act := m.activityList(l); act != "" {
+		left = append(left, seg{"  act: " + act, lipgloss.NewStyle().Foreground(colHighlight)})
+	}
+	var right []seg
 	if b.loadingOlder {
-		parts = append(parts, "loading history…")
+		right = append(right, seg{"loading history... ", styleDim})
 	}
-	return styleBar.Render(fit(strings.Join(parts, " │ "), m.width))
+	if b.scroll > 0 {
+		right = append(right, seg{fmt.Sprintf(" -- %d more below -- ", b.scroll), lipgloss.NewStyle().Foreground(colHighlight).Bold(true)})
+	}
+	return renderBar(m.width, styleBar, left, right)
+}
+
+// activityList names buffers with unread messages that are not visible in
+// the sidebar (all of them when it is hidden): "3,5!".
+func (m *Model) activityList(l layout) string {
+	var out []string
+	for i, b := range m.buffers {
+		if i == m.cur || b.unread == 0 {
+			continue
+		}
+		if l.sideW > 0 && i >= l.sideOff && i < l.sideOff+l.mainH {
+			continue
+		}
+		s := fmt.Sprint(i + 1)
+		if b.highlight {
+			s += "!"
+		}
+		out = append(out, s)
+	}
+	return strings.Join(out, ",")
+}
+
+func (m *Model) placeholder() string {
+	b := m.current()
+	if b.isStatus() {
+		return "/join #chan to start, /help for commands"
+	}
+	return "message " + b.title
 }
 
 // truncate cuts plain text s to at most w cells.

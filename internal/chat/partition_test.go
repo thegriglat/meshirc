@@ -139,7 +139,7 @@ func waitHistory(t *testing.T, x *tc, buffer string, n int) []messageView {
 	t.Helper()
 	deadline := time.Now().Add(waitTimeout)
 	for {
-		h, err := x.History(buffer, 1000, 0)
+		h, err := x.History(buffer, 1000, model.Cursor{})
 		if err != nil {
 			t.Fatalf("%s: history: %v", x.name, err)
 		}

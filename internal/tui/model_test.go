@@ -194,8 +194,9 @@ func TestUnreadAndHighlight(t *testing.T) {
 	if !demo.highlight || demo.unread != 3 {
 		t.Fatalf("mention: unread=%d highlight=%v", demo.unread, demo.highlight)
 	}
-	if !strings.Contains(stripANSI(strings.Join(m.sidebarRows(10, 20), "\n")), "#demo 3!") {
-		t.Fatalf("sidebar lacks marker:\n%s", stripANSI(strings.Join(m.sidebarRows(10, 20), "\n")))
+	if side := stripANSI(strings.Join(m.sidebarRows(m.layout()), "\n")); !strings.Contains(side, "#demo") ||
+		!strings.Contains(side, " 3! ") {
+		t.Fatalf("sidebar lacks marker:\n%s", side)
 	}
 	// "meh" is not a mention of "me"
 	fb.Inject(model.Message{Buffer: "#random", Author: FakeBobID, Nick: "bob", Text: "meh, memes"})
@@ -237,7 +238,7 @@ func TestSendMessage(t *testing.T) {
 	}
 	enter(m, "/me waves")
 	pump(m, fb)
-	if !strings.Contains(bufText(m, m.current()), "* me·5e1f waves") {
+	if !strings.Contains(bufText(m, m.current()), "* │ me·5e1f waves") {
 		t.Fatalf("action missing:\n%s", bufText(m, m.current()))
 	}
 	enter(m, "/nope")
@@ -529,7 +530,7 @@ func TestEventsRouting(t *testing.T) {
 	send(m, eventMsg{chat.Event{Type: chat.EvPeers, Buffer: "#demo", Count: 7}})
 	send(m, eventMsg{chat.Event{Type: chat.EvDMOpened, Buffer: "@" + FakeBobID, Text: "bob"}})
 	send(m, eventMsg{chat.Event{Type: chat.EvMessage, Msg: nil}})
-	if !strings.Contains(bufText(m, mustBuf(t, m, "#demo")), "!! boom") {
+	if !strings.Contains(bufText(m, mustBuf(t, m, "#demo")), "!! │ boom") {
 		t.Fatal("error not in #demo")
 	}
 	st := bufText(m, m.status())
@@ -541,8 +542,8 @@ func TestEventsRouting(t *testing.T) {
 	}
 	mustBuf(t, m, "@"+FakeBobID)
 	m.focusName("#demo")
-	if !strings.Contains(m.statusBar(), "7 in channel") {
-		t.Fatalf("status bar %q", m.statusBar())
+	if !strings.Contains(m.headerBar(m.layout()), "7 in channel") {
+		t.Fatalf("header %q", m.headerBar(m.layout()))
 	}
 	send(m, eventMsg{chat.Event{Type: chat.EvParted, Buffer: "#demo"}})
 	if _, b := m.find("#demo"); b != nil || m.cur < 0 || m.cur >= len(m.buffers) {

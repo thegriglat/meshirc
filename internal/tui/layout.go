@@ -1,0 +1,145 @@
+package tui
+
+import "github.com/charmbracelet/lipgloss"
+
+const (
+	sidebarMaxW    = 22
+	sidebarMinTerm = 40 // hide the sidebar below this terminal width
+	headerMinTerm  = 5  // hide the header bar below this terminal height
+	sidebarPrefix  = 3  // "▌1 " before a buffer title
+	badgeReserve   = 5  // room kept for an unread badge (" 99! ")
+)
+
+// layout is the screen geometry. View draws from it and mouse handling
+// hit-tests against it, so both always agree.
+//
+//	row headerY          header bar (channel title, members)  [h >= 5]
+//	rows mainY..+mainH   sidebar (x < sideW) │ timeline (x >= tlX = sideW+2)
+//	row statusY          status bar                           [h >= 2]
+//	row inputY           input line
+type layout struct {
+	w, h int
+
+	headerY      int // -1: hidden
+	mainY, mainH int
+	statusY      int // -1: hidden
+	inputY       int // -1: nothing at all (h <= 0)
+
+	sideW   int // 0: no sidebar; else it spans x in [0, sideW), separator at x = sideW
+	tlX     int // first timeline column
+	tlW     int // timeline width (>= 1)
+	sideOff int // index of the buffer drawn on the first sidebar row
+	nBuf    int
+}
+
+func (m *Model) layout() layout {
+	l := layout{w: m.width, h: m.height, headerY: -1, statusY: -1, inputY: -1, nBuf: len(m.buffers), tlW: 1}
+	if l.w <= 0 || l.h <= 0 {
+		return l
+	}
+	l.inputY = l.h - 1
+	if l.h >= 2 {
+		l.statusY = l.h - 2
+	}
+	if l.h >= headerMinTerm {
+		l.headerY = 0
+		l.mainY = 1
+	}
+	l.mainH = max(l.h-l.mainY-1-boolInt(l.statusY >= 0), 0)
+	if l.mainH > 0 {
+		l.sideW = m.sidebarWidth()
+	}
+	if l.sideW > 0 {
+		l.tlX = l.sideW + 2 // separator and one blank column
+	}
+	l.tlW = max(l.w-l.tlX, 1)
+	l.sideOff = max(min(m.sideOff, l.nBuf-l.mainH), 0)
+	return l
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// sidebarWidth is the sidebar width for the current terminal (0 = hidden).
+// It reserves room for an unread badge so the pane does not jump when one
+// appears.
+func (m *Model) sidebarWidth() int {
+	if m.width < sidebarMinTerm {
+		return 0
+	}
+	w := 10
+	for _, b := range m.buffers {
+		if n := sidebarPrefix + lipgloss.Width(b.title) + badgeReserve; n > w {
+			w = n
+		}
+	}
+	return min(w, sidebarMaxW, m.width/4)
+}
+
+// bufferAt returns the index of the buffer whose sidebar row is at (x, y),
+// or -1.
+func (l layout) bufferAt(x, y int) int {
+	if !l.inSidebar(x, y) {
+		return -1
+	}
+	if i := l.sideOff + y - l.mainY; i < l.nBuf {
+		return i
+	}
+	return -1
+}
+
+func (l layout) inMain(y int) bool { return l.mainH > 0 && y >= l.mainY && y < l.mainY+l.mainH }
+
+func (l layout) inSidebar(x, y int) bool { return l.sideW > 0 && x >= 0 && x < l.sideW && l.inMain(y) }
+
+func (l layout) inTimeline(x, y int) bool { return x >= l.tlX && x < l.w && l.inMain(y) }
+
+// window is the visible part of a buffer's rendered timeline: rows
+// lines[start:end] are drawn after pad empty rows (short buffers stick to
+// the bottom).
+type window struct {
+	lines  []string
+	owners []*item // owners[i] is the item lines[i] belongs to (nil: divider)
+	start  int
+	end    int
+	pad    int
+}
+
+// timelineWindow clamps the scroll of the current buffer and returns what
+// is visible in the timeline of l.
+func (m *Model) timelineWindow(l layout) window {
+	b := m.current()
+	lines, owners := m.bufferRows(b)
+	b.scroll = max(min(b.scroll, len(lines)-l.mainH), 0)
+	end := len(lines) - b.scroll
+	start := max(end-l.mainH, 0)
+	return window{lines: lines, owners: owners, start: start, end: end, pad: l.mainH - (end - start)}
+}
+
+// itemAt returns the timeline item drawn at screen row y, or nil.
+func (w window) itemAt(l layout, y int) *item {
+	r := y - l.mainY - w.pad
+	if !l.inMain(y) || r < 0 || w.start+r >= w.end {
+		return nil
+	}
+	return w.owners[w.start+r]
+}
+
+// revealCur scrolls the sidebar so the current buffer is visible.
+func (m *Model) revealCur() {
+	l := m.layout()
+	if l.mainH <= 0 {
+		return
+	}
+	if m.cur < l.sideOff {
+		m.sideOff = m.cur
+	} else if m.cur >= l.sideOff+l.mainH {
+		m.sideOff = m.cur - l.mainH + 1
+	} else {
+		m.sideOff = l.sideOff
+	}
+}
