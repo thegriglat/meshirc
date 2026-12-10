@@ -41,6 +41,9 @@ const (
 	CmdFiles  // All: every buffer (else the current one); Text: part of the file name to look for ("" = all files)
 	CmdDelete // N: delete the N-th last own message of the current buffer (1 = last)
 	CmdRekey  // Channel ("" = current buffer), Nicks: members to exclude
+	CmdTopic  // Text: new topic ("" = show the current one); Clear: remove the topic
+	CmdClose  // Target: buffer to close ("" = current one)
+	CmdQuery  // Target: nick, nick·abcd or peer ID whose DM buffer to open
 )
 
 // Command is the result of parsing one input line. Only the fields relevant
@@ -60,6 +63,7 @@ type Command struct {
 	N       int
 	Nicks   []string
 	All     bool
+	Clear   bool
 }
 
 // LinkScheme is the prefix of invite links accepted by /join.
@@ -86,6 +90,9 @@ var helpLines = []string{
 	"  /accept [#chan]         accept the newest invite (or the one to #chan)",
 	"  /delete [n]             delete your last (or n-th last) message here",
 	"  /rekey [#chan] [nick…]  new channel key; the listed members are left out",
+	"  /topic [text]           show or set the channel topic; /topic - removes it",
+	"  /query nick             open a direct message buffer without sending",
+	"  /close [buffer]         close a DM buffer (channels: /part)",
 	"  /share path...          share files to the current channel (Tab completes,",
 	"                          quote or \\-escape spaces); or drop files on the terminal",
 	"  /get [N|cid] [dir]      download file N of this buffer (default: the newest)",
@@ -172,7 +179,10 @@ func ParseCommand(line string) (Command, error) {
 		}
 		return Command{Kind: CmdNick, Nick: args[0]}, nil
 
-	case "msg", "query":
+	case "topic", "close", "query":
+		return parseTopicCmds(name, rest)
+
+	case "msg":
 		target, text := nextToken(rest)
 		text = strings.TrimSpace(text)
 		if target == "" || text == "" {

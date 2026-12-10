@@ -20,6 +20,9 @@ const (
 	// KindDeleted is never sent: a cached message whose author retracted it
 	// (tombstone) becomes a placeholder of this kind, without text or file.
 	KindDeleted = "deleted"
+	// KindTopic: channel topic (Body.Text; "" clears it). The current topic
+	// of a channel is its newest topic entry in model.Cursor order.
+	KindTopic = "topic"
 )
 
 // FileRef describes an encrypted file stored in IPFS.

@@ -509,6 +509,9 @@ func (ch *channel) applyTombstone(id, author string) {
 	if old.File != nil {
 		c.dropFile(old.File.CID)
 	}
+	if old.Kind == model.KindTopic {
+		ch.topicRetracted()
+	}
 	ph := old
 	ph.Kind, ph.Text, ph.File = model.KindDeleted, "", nil
 	c.emit(Event{Type: EvDeleted, Buffer: ch.name, Msg: &ph})

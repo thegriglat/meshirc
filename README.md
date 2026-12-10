@@ -32,10 +32,15 @@ meshirc --nick greg
 
 ```
 /join #chan [secret] | /join <ссылка>   /create #chan   /part   /link   /invite   /id
-/nick name   /msg nick text   /me text   /who   /peers   /help   /quit
+/nick name   /msg nick text   /query nick   /close [буфер]   /me text   /who   /peers   /help   /quit
+/topic [текст]  (тема канала; без текста — показать, `/topic -` — убрать)
 /share путь...   /get [N]   /open [N]   /files [all] [часть имени]
 /delete [n]  (удалить своё сообщение)   /rekey [#chan] [ник…]  (новый ключ канала без перечисленных)
 ```
+
+Тему канала может поменять любой участник; смена видна в ленте («alice set the topic: …»),
+текущая тема — в заголовке. `/query nick` открывает личку, ничего не отправляя; `/close` закрывает
+личку (канал покидают через `/part`), новое сообщение собеседника откроет её снова.
 
 Клавиши: Ctrl+N / Ctrl+P — буферы, Alt+1..9 — переход, PgUp/PgDn — прокрутка, Tab — ник
 (в `/share` — путь).

@@ -153,6 +153,7 @@ func (m *Model) headerBar(l layout) string {
 	default:
 		info = "server messages and notices"
 	}
+	left = append(left, topicSeg(b, l.w-lipgloss.Width(segsText(left))-lipgloss.Width(info)-2)...)
 	left = append(left, seg{"  " + info, styleDim})
 	return renderBar(l.w, styleBar, left, nil)
 }

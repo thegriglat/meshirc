@@ -37,8 +37,9 @@ type FakeBackend struct {
 	nick     string
 	channels map[string]model.Channel
 	msgs     map[string][]model.Message
-	nicks    map[string]string   // peerID -> nick
-	members  map[string][]string // channel -> peer IDs (besides self)
+	nicks    map[string]string        // peerID -> nick
+	members  map[string][]string      // channel -> peer IDs (besides self)
+	topics   map[string]model.Message // channel -> current topic (fake_topic.go)
 	seq      int
 
 	// Calls records backend calls ("Join #x", "Send #x text hi", ...).
@@ -542,6 +543,7 @@ func (f *FakeBackend) SetupDemo(n int) {
 	f.mu.Lock()
 	f.members["#demo"] = []string{FakeAliceID, FakeBobID}
 	start := time.Now().Add(-time.Duration(n) * time.Minute)
+	f.demoTopic(start)
 	for i := 0; i < n; i++ {
 		id, nick := FakeAliceID, "alice"
 		if i%3 == 1 {

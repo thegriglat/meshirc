@@ -45,6 +45,9 @@ import (
 //	HIST <buffer> <rfc3339 ts> <nick·abcd>: <text>   /history
 //	FILES <buffer> <name> <size> <cid> <nick·abcd> <rfc3339 ts>   /files [all] [text], then OK <n> files
 //	BUFFER <buffer>                     current buffer changed
+//	SETTOPIC <buffer> <nick·abcd> <text>  a topic line of the channel log ("" = removed)
+//	TOPIC <buffer> <nick·abcd> <rfc3339 ts> <text>  current topic changed, and for /topic
+//	NOTOPIC <buffer>                    /topic when none was ever set
 //
 // Stdin EOF or /quit shuts down.
 func runHeadless(ctx context.Context, c *chat.Client, n *node.Node, in io.Reader, out io.Writer) error {
@@ -319,7 +322,7 @@ func (h *headless) exec(ctx context.Context, line string) error {
 		}
 		h.printf("CONNECTED %d %s", len(ps), strings.Join(ids, " "))
 	case tui.CmdHelp:
-		h.printf("OK commands: /join /create /part /nick /msg /me /invite /link /share /get /files /delete /rekey /who /peers /id /buffer /history /quit")
+		h.printf("OK commands: /join /create /part /nick /msg /query /me /topic /invite /link /share /get /files /delete /rekey /who /peers /id /buffer /history /quit")
 	case tui.CmdDelete:
 		if err := needBuf(); err != nil {
 			return err
@@ -350,6 +353,8 @@ func (h *headless) exec(ctx context.Context, line string) error {
 		}
 		h.printf("REKEY %s %d sent=%s removed=%s nokey=%s", ch, res.Epoch,
 			strings.Join(res.Sent, ","), strings.Join(res.Removed, ","), strings.Join(res.NoKey, ","))
+	case tui.CmdTopic, tui.CmdQuery, tui.CmdClose:
+		return h.topicCmd(cctx, cmd)
 	case tui.CmdQuit:
 		return errQuit
 	default:
@@ -459,6 +464,8 @@ func formatEvent(ev chat.Event) string {
 			return fmt.Sprintf("FILE %s %s %d %s %s", buf, quoteIfNeeded(m.File.Name), m.File.Size, m.File.CID, who(m))
 		case model.KindInvite:
 			return fmt.Sprintf("INVITE %s %s %s", buf, who(m), escape(m.Text))
+		case model.KindTopic:
+			return fmt.Sprintf("SETTOPIC %s %s %s", buf, who(m), escape(m.Text))
 		default:
 			return fmt.Sprintf("MSG %s %s: %s", buf, who(m), escape(m.Text))
 		}
@@ -482,6 +489,10 @@ func formatEvent(ev chat.Event) string {
 		return "NICK " + escape(ev.Text)
 	case chat.EvTransfer:
 		return fmt.Sprintf("TRANSFER %s %s", buf, escape(ev.Text))
+	case chat.EvTopic:
+		if ev.Msg != nil {
+			return topicLine(buf, ev.Msg)
+		}
 	case chat.EvDeleted:
 		if ev.Msg != nil {
 			return fmt.Sprintf("DELETED %s %s %s", buf, ev.Msg.ID, who(ev.Msg))

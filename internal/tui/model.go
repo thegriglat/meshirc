@@ -211,6 +211,7 @@ func (m *Model) ensure(name string) (*buffer, bool) {
 	}
 	if nb.isChannel() {
 		nb.public = m.isPublic(name)
+		m.loadTopic(nb)
 	}
 	pos := len(m.buffers)
 	if nb.isChannel() {
@@ -511,6 +512,8 @@ func (m *Model) handleEvent(ev chat.Event) tea.Cmd {
 		return m.handleTransfer(ev)
 	case chat.EvDeleted:
 		m.applyDeleted(ev)
+	case chat.EvTopic:
+		m.applyTopic(ev)
 	case chat.EvPeers:
 		m.peers[ev.Buffer] = ev.Count
 	case chat.EvNick:
@@ -1025,6 +1028,9 @@ func (m *Model) execute(c Command) tea.Cmd {
 
 	case CmdDelete, CmdRekey:
 		return m.executeModeration(c)
+
+	case CmdTopic, CmdClose, CmdQuery:
+		return m.executeTopic(c)
 
 	case CmdClear:
 		cur.items = nil

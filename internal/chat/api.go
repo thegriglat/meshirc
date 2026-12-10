@@ -23,6 +23,11 @@ const (
 	// Msg is the placeholder (same ID, Kind model.KindDeleted, no text/file)
 	// that replaces it.
 	EvDeleted
+	// EvTopic: Buffer + Msg: the current topic of a channel changed (set
+	// live or learnt from history). Msg is the topic message (kind
+	// model.KindTopic; Text "" = cleared). The timeline line comes
+	// separately as EvMessage.
+	EvTopic
 )
 
 // TransferState is the phase of a file transfer reported in Event.Xfer.
@@ -148,6 +153,18 @@ type Backend interface {
 	// (nicks or peer IDs). Excluded members keep reading old messages but
 	// not new ones.
 	Rekey(ctx context.Context, channel string, exclude []string) (RekeyResult, error)
+
+	// SetTopic sets the topic of a channel ("" clears it): a log entry of
+	// kind model.KindTopic sealed like any message. Anyone in the channel
+	// may set it; the newest entry in model.Cursor order wins.
+	SetTopic(ctx context.Context, channel, text string) error
+	// Topic returns the current topic of a joined channel (Text "" =
+	// cleared; Nick, Author, TS say who set it and when); ok is false if
+	// none was ever seen. Never blocks (memory only).
+	Topic(channel string) (topic model.Message, ok bool)
+	// Query resolves a nick ("nick", "nick·abcd") or peer ID like Msg and
+	// returns its DM buffer without sending anything.
+	Query(target string) (buffer string, err error)
 
 	Close() error
 }

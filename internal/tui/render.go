@@ -80,6 +80,8 @@ func (it *item) render(w int, ownNick string) []string {
 			col, colW = styleAction.Render(markAction), len(markAction)
 			body = displayNick(m.Nick, m.Author) + " " + sanitize(m.Text)
 			bodyStyle, links = styleAction, true
+		case model.KindTopic:
+			col, colW, body, bodyStyle = topicLine(m)
 		default:
 			col, colW = nickCell(m.Nick, m.Author, m.Mine, maxNick)
 			switch m.Kind {
