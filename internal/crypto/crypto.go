@@ -11,7 +11,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
+	"time"
 
 	"filippo.io/age"
 	"golang.org/x/crypto/chacha20poly1305"
@@ -24,13 +26,58 @@ const KeySize = 32
 // ChannelKeys are all values derived from a channel name + secret.
 // Derivation: ikm = secret if non-empty, else "public:" + name;
 // salt = "meshirc/v1/" + name; HKDF-SHA256 with info labels
-// "topic", "msg", "file", "rdv". (name is lowercased first, see
-// DeriveChannelKeys.)
+// "topic", "msg", "file" and, for the DHT rendezvous, "rdv<day>" (see
+// RendezvousDay). (name is lowercased first, see DeriveChannelKeys.)
 type ChannelKeys struct {
-	Topic      string        // gossipsub topic: "meshirc/v1/" + hex(HKDF(..,"topic"))[:32]
-	Rendezvous string        // DHT discovery namespace: "meshirc/v1/rdv/" + hex(HKDF(..,"rdv"))[:32]
-	MsgKey     [KeySize]byte // seals log entry bodies
-	FileKey    [KeySize]byte // encrypts files before they go to IPFS
+	Topic   string        // gossipsub topic: "meshirc/v1/" + hex(HKDF(..,"topic"))[:32]
+	MsgKey  [KeySize]byte // seals log entry bodies
+	FileKey [KeySize]byte // encrypts files before they go to IPFS
+
+	// prk is HKDF-Extract(salt, ikm): HKDF(ikm, salt, info) is
+	// HKDF-Expand(prk, info), so keeping it is enough to derive the
+	// per-day rendezvous namespaces later.
+	prk [sha256.Size]byte
+}
+
+// rdvPrefix prefixes every rendezvous namespace.
+const rdvPrefix = "meshirc/v1/rdv/"
+
+// RdvDay returns the UTC day number of t (days since 1970-01-01 UTC), the
+// unit in which rendezvous namespaces rotate.
+func RdvDay(t time.Time) int64 {
+	s := t.Unix()
+	d := s / 86400
+	if s%86400 < 0 {
+		d-- // floor for times before 1970
+	}
+	return d
+}
+
+// RendezvousDay returns the DHT discovery namespace of the channel for UTC
+// day number day: "meshirc/v1/rdv/" + hex(HKDF(..,"rdv"+decimal(day)))[:32].
+// The namespace changes every day, so DHT nodes cannot link the peers that
+// meet on one channel across days.
+func (k ChannelKeys) RendezvousDay(day int64) string {
+	b := k.expand("rdv" + strconv.FormatInt(day, 10))
+	return rdvPrefix + hex.EncodeToString(b[:])[:32]
+}
+
+// Rendezvous returns the namespaces to advertise and look up at time now:
+// the current UTC day first, then the previous one, so peers whose clocks
+// straddle midnight (or that started yesterday and still advertise there)
+// keep finding each other.
+func (k ChannelKeys) Rendezvous(now time.Time) []string {
+	d := RdvDay(now)
+	return []string{k.RendezvousDay(d), k.RendezvousDay(d - 1)}
+}
+
+func (k ChannelKeys) expand(info string) [KeySize]byte {
+	var out [KeySize]byte
+	r := hkdf.Expand(sha256.New, k.prk[:], []byte(info))
+	if _, err := io.ReadFull(r, out[:]); err != nil {
+		panic("crypto: hkdf: " + err.Error()) // cannot happen for 32 bytes
+	}
+	return out
 }
 
 // DeriveChannelKeys derives all channel keys. name includes the leading '#'
@@ -42,22 +89,13 @@ func DeriveChannelKeys(name, secret string) ChannelKeys {
 		ikm = []byte("public:" + name)
 	}
 	salt := []byte("meshirc/v1/" + name)
-	expand := func(info string) [KeySize]byte {
-		var out [KeySize]byte
-		r := hkdf.New(sha256.New, ikm, salt, []byte(info))
-		if _, err := io.ReadFull(r, out[:]); err != nil {
-			panic("crypto: hkdf: " + err.Error()) // cannot happen for 32 bytes
-		}
-		return out
-	}
-	topic := expand("topic")
-	rdv := expand("rdv")
-	return ChannelKeys{
-		Topic:      "meshirc/v1/" + hex.EncodeToString(topic[:])[:32],
-		Rendezvous: "meshirc/v1/rdv/" + hex.EncodeToString(rdv[:])[:32],
-		MsgKey:     expand("msg"),
-		FileKey:    expand("file"),
-	}
+	var k ChannelKeys
+	copy(k.prk[:], hkdf.Extract(sha256.New, ikm, salt))
+	topic := k.expand("topic")
+	k.Topic = "meshirc/v1/" + hex.EncodeToString(topic[:])[:32]
+	k.MsgKey = k.expand("msg")
+	k.FileKey = k.expand("file")
+	return k
 }
 
 // NewSecret returns a fresh random channel secret: 32 random bytes,

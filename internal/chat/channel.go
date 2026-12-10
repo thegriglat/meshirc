@@ -158,7 +158,7 @@ func (c *Client) join(ctx context.Context, name, secret string, joinedAt time.Ti
 		c.logf("chat: save channel %s: %v", name, err)
 	}
 	ch.g.Go(ch.readLoop)
-	c.n.Rendezvous(ch.ctx, ck.Rendezvous)
+	c.n.Rendezvous(ch.ctx, ck.Topic, ck.Rendezvous)
 	c.emit(Event{Type: EvJoined, Buffer: name})
 	c.kickPeers()
 	return nil

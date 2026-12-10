@@ -30,6 +30,7 @@ import (
 	"github.com/libp2p/go-libp2p/core/host"
 	"github.com/libp2p/go-libp2p/core/network"
 	"github.com/libp2p/go-libp2p/core/peer"
+	"github.com/libp2p/go-libp2p/core/protocol"
 	"github.com/libp2p/go-libp2p/core/routing"
 	"github.com/libp2p/go-libp2p/p2p/discovery/mdns"
 	drouting "github.com/libp2p/go-libp2p/p2p/discovery/routing"
@@ -105,6 +106,10 @@ type Node struct {
 	dmWG     sync.WaitGroup // in-flight DM stream handlers
 	topics   map[*topic]struct{}
 	closeErr error
+
+	// peers is the gossipsub peer filter. It has its own lock: the filter
+	// runs on the pubsub event loop, which n.mu holders (Join) wait for.
+	peers *peerAllow
 }
 
 // New starts the node: loads or creates DataDir/identity.key (Ed25519),
@@ -187,21 +192,28 @@ func New(ctx context.Context, cfg Config) (n *Node, err error) {
 		return nil, fmt.Errorf("node: libp2p: %w", err)
 	}
 	n.host = h
+	n.peers = newPeerAllow(func(p peer.ID) bool { return hasInbound(h, p) })
 
 	n.ps, err = pubsub.NewGossipSub(nctx, h,
 		pubsub.WithMessageSigning(true),
 		pubsub.WithStrictSignatureVerification(true),
 		pubsub.WithFloodPublish(true),
+		// Own protocol id: gossipsub sends the list of subscribed topics to
+		// every peer that speaks its protocol, so with the standard
+		// /meshsub ids any IPFS node running pubsub would learn our topics.
+		pubsub.WithGossipSubProtocols([]protocol.ID{GossipSubProtocol}, gossipSubFeatures),
+		// Mesh and gossip only with peers met through the channel's
+		// rendezvous, mDNS, an explicit Connect or that dialled us (peers.go).
+		pubsub.WithPeerFilter(n.peers.allowed),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("node: gossipsub: %w", err)
 	}
 
-	var providers routing.ContentDiscovery
-	if n.dht != nil {
-		providers = n.dht
-	}
-	n.ipfs, err = newIPFS(nctx, ds, h, providers)
+	// No content routing: nothing of ours is announced in the DHT (log
+	// blocks and files live with the channel members we are connected to),
+	// and provider lookups would tell DHT nodes which CIDs we want.
+	n.ipfs, err = newIPFS(nctx, ds, h, nil)
 	if err != nil {
 		return nil, fmt.Errorf("node: ipfs: %w", err)
 	}
@@ -347,6 +359,7 @@ func (m mdnsNotifee) HandlePeerFound(ai peer.AddrInfo) {
 	if ai.ID == m.n.host.ID() {
 		return
 	}
+	m.n.peers.trust(ai.ID)
 	go func() {
 		ctx, cancel := context.WithTimeout(m.n.ctx, 15*time.Second)
 		defer cancel()
@@ -387,35 +400,13 @@ func (n *Node) ConnectedPeers() []peer.ID { return n.host.Network().Peers() }
 func (n *Node) Blocks() mlog.BlockStore { return blockStore{n} }
 
 // AddFile chunks r into a UnixFS DAG in IPFS and returns its root CID.
+// The CID is not announced in the DHT: other peers fetch the blocks over
+// bitswap from the connected channel members that have them.
 func (n *Node) AddFile(ctx context.Context, r io.Reader) (cid.Cid, error) {
 	if err := ctx.Err(); err != nil {
 		return cid.Undef, err
 	}
-	c, err := n.ipfs.addFile(ctx, r)
-	if err != nil {
-		return cid.Undef, err
-	}
-	n.provide(c)
-	return c, nil
-}
-
-// provide announces c in the DHT in the background (best effort).
-func (n *Node) provide(c cid.Cid) {
-	if n.dht == nil {
-		return
-	}
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	if n.closed {
-		return
-	}
-	n.bg.Add(1)
-	go func() {
-		defer n.bg.Done()
-		ctx, cancel := context.WithTimeout(n.ctx, 5*time.Minute)
-		defer cancel()
-		_ = n.dht.Provide(ctx, c, true)
-	}()
+	return n.ipfs.addFile(ctx, r)
 }
 
 // GetFile returns a reader over a UnixFS file, fetching blocks as needed.
@@ -423,9 +414,19 @@ func (n *Node) GetFile(ctx context.Context, c cid.Cid) (io.ReadCloser, error) {
 	return n.ipfs.getFile(ctx, c)
 }
 
-// Rendezvous advertises ns in the DHT and keeps looking up and connecting to
-// other peers advertising it, until ctx is cancelled. Non-blocking.
-func (n *Node) Rendezvous(ctx context.Context, ns string) {
+// rendezvousCheck is how often Rendezvous re-evaluates its namespaces
+// (they rotate daily).
+const rendezvousCheck = time.Minute
+
+// Rendezvous keeps advertising the DHT namespaces returned by
+// namespaces(now) and looking up and connecting to other peers advertising
+// them, until ctx is cancelled. Non-blocking. namespaces is called again
+// every rendezvousCheck and before every lookup, so namespaces that rotate
+// with time (crypto.ChannelKeys.Rendezvous) change without restarting:
+// advertising stops for the ones no longer returned and starts for new ones.
+// Peers found this way are allowed to mesh on gossipsub topic (see
+// WithPeerFilter in New) until ctx ends.
+func (n *Node) Rendezvous(ctx context.Context, topic string, namespaces func(now time.Time) []string) {
 	if n.dht == nil {
 		return
 	}
@@ -437,16 +438,18 @@ func (n *Node) Rendezvous(ctx context.Context, ns string) {
 	rctx, cancel := context.WithCancel(ctx)
 	stop := context.AfterFunc(n.ctx, cancel)
 	disc := drouting.NewRoutingDiscovery(n.dht)
+	n.peers.register(topic)
 
 	n.bg.Add(2)
 	go func() {
 		defer n.bg.Done()
-		n.advertiseLoop(rctx, disc, ns)
+		n.advertiseRotating(rctx, disc, namespaces)
 	}()
 	go func() {
 		defer n.bg.Done()
 		defer stop()
 		defer cancel()
+		defer n.peers.unregister(topic)
 		// Look often at first (the DHT is still warming up and the other side
 		// may not have advertised yet), then settle down.
 		delays := []time.Duration{3 * time.Second, 5 * time.Second, 10 * time.Second, 10 * time.Second, 15 * time.Second, 20 * time.Second}
@@ -460,9 +463,60 @@ func (n *Node) Rendezvous(ctx context.Context, ns string) {
 				return
 			case <-time.After(d):
 			}
-			n.findAndConnect(rctx, disc, ns)
+			for _, ns := range namespaces(time.Now()) {
+				n.findAndConnect(rctx, disc, topic, ns)
+			}
 		}
 	}()
+}
+
+// advertiseRotating runs one advertiseLoop per namespace currently returned
+// by namespaces, re-checking every rendezvousCheck.
+func (n *Node) advertiseRotating(ctx context.Context, disc *drouting.RoutingDiscovery, namespaces func(time.Time) []string) {
+	var wg sync.WaitGroup
+	running := map[string]context.CancelFunc{}
+	defer func() {
+		for _, c := range running {
+			c()
+		}
+		wg.Wait()
+	}()
+	for {
+		reconcileLoops(running, namespaces(time.Now()), func(ns string) context.CancelFunc {
+			actx, cancel := context.WithCancel(ctx)
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				n.advertiseLoop(actx, disc, ns)
+			}()
+			return cancel
+		})
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(rendezvousCheck):
+		}
+	}
+}
+
+// reconcileLoops makes running hold exactly the namespaces in want: loops
+// for namespaces no longer wanted are cancelled, missing ones are started.
+func reconcileLoops(running map[string]context.CancelFunc, want []string, start func(ns string) context.CancelFunc) {
+	keep := make(map[string]bool, len(want))
+	for _, ns := range want {
+		keep[ns] = true
+	}
+	for ns, cancel := range running {
+		if !keep[ns] {
+			cancel()
+			delete(running, ns)
+		}
+	}
+	for _, ns := range want {
+		if _, ok := running[ns]; !ok {
+			running[ns] = start(ns)
+		}
+	}
 }
 
 // advertiseLoop replaces dutil.Advertise, which waits 2 minutes after a
@@ -506,7 +560,7 @@ func (n *Node) advertiseLoop(ctx context.Context, disc *drouting.RoutingDiscover
 	}
 }
 
-func (n *Node) findAndConnect(ctx context.Context, disc *drouting.RoutingDiscovery, ns string) {
+func (n *Node) findAndConnect(ctx context.Context, disc *drouting.RoutingDiscovery, topic, ns string) {
 	fctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	peers, err := disc.FindPeers(fctx, ns)
@@ -521,6 +575,7 @@ func (n *Node) findAndConnect(ctx context.Context, disc *drouting.RoutingDiscove
 			continue
 		}
 		found++
+		n.peers.allow(topic, ai.ID)
 		if n.host.Network().Connectedness(ai.ID) == network.Connected {
 			continue
 		}
@@ -569,18 +624,30 @@ func (n *Node) logf(format string, args ...any) {
 }
 
 // Connect connects to a peer by ID (DHT lookup) or full multiaddr string.
+// The peer is trusted from then on: it may mesh on every gossipsub topic
+// (--connect, the inviter of a link).
 func (n *Node) Connect(ctx context.Context, target string) error {
 	if a, err := ma.NewMultiaddr(target); err == nil {
 		ai, err := peer.AddrInfoFromP2pAddr(a)
 		if err != nil {
 			return fmt.Errorf("node: connect %q: %w", target, err)
 		}
+		if ai.ID == n.host.ID() {
+			return errors.New("node: connect: cannot connect to self")
+		}
+		n.peers.trust(ai.ID)
 		return n.host.Connect(ctx, *ai)
 	}
 	id, err := peer.Decode(target)
 	if err != nil {
 		return fmt.Errorf("node: connect: %q is neither a multiaddr nor a peer ID", target)
 	}
+	n.peers.trust(id)
+	return n.connectID(ctx, id)
+}
+
+// connectID connects to a peer by ID without trusting it for gossipsub.
+func (n *Node) connectID(ctx context.Context, id peer.ID) error {
 	if id == n.host.ID() {
 		return errors.New("node: connect: cannot connect to self")
 	}
