@@ -38,7 +38,7 @@ const (
 	CmdClear
 	CmdAccept // Channel ("" = newest pending invite, current buffer first)
 	CmdOpen   // Num (0 = newest file of the buffer)
-	CmdFiles  // list the files of the current buffer
+	CmdFiles  // All: every buffer (else the current one); Text: part of the file name to look for ("" = all files)
 	CmdDelete // N: delete the N-th last own message of the current buffer (1 = last)
 	CmdRekey  // Channel ("" = current buffer), Nicks: members to exclude
 )
@@ -59,6 +59,7 @@ type Command struct {
 	Dir     string
 	N       int
 	Nicks   []string
+	All     bool
 }
 
 // LinkScheme is the prefix of invite links accepted by /join.
@@ -89,7 +90,8 @@ var helpLines = []string{
 	"                          quote or \\-escape spaces); or drop files on the terminal",
 	"  /get [N|cid] [dir]      download file N of this buffer (default: the newest)",
 	"  /open [N]               open file N with its program (downloads it first)",
-	"  /files                  list the files of this buffer",
+	"  /files [all] [text]     list the files of this buffer (all: of every buffer),",
+	"                          only those whose name contains text; click a line to get it",
 	"  /who [#chan]  /peers  /clear  /help  /quit",
 	"keys: Ctrl+N/Ctrl+P or Alt+1..9 switch buffers, PgUp/PgDn scroll,",
 	"      Tab completes nicks and /share paths, Up/Down input history, Ctrl+C quits",
@@ -248,10 +250,13 @@ func ParseCommand(line string) (Command, error) {
 		return c, nil
 
 	case "files":
-		if len(args) != 0 {
-			return Command{}, usage("/files")
+		c := Command{Kind: CmdFiles}
+		first, more := nextToken(rest)
+		if strings.EqualFold(first, "all") {
+			c.All, rest = true, more
 		}
-		return Command{Kind: CmdFiles}, nil
+		c.Text = strings.TrimSpace(rest)
+		return c, nil
 
 	case "delete", "del":
 		c := Command{Kind: CmdDelete, N: 1}

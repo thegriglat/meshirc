@@ -359,6 +359,14 @@ func (c *Client) History(buffer string, limit int, before model.Cursor) ([]model
 	return c.st.Messages(buffer, limit, before)
 }
 
+// Files implements Backend.
+func (c *Client) Files(buffer string) ([]model.Message, error) {
+	if ch := c.channel(buffer); ch != nil {
+		buffer = ch.name
+	}
+	return c.st.Files(buffer)
+}
+
 // --- lifecycle ---
 
 func (c *Client) isClosed() bool {

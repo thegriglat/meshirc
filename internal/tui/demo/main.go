@@ -25,6 +25,13 @@ func main() {
 	// a file to click on right away (saved to -downloads, then opened)
 	fb.AddMessage(model.Message{Buffer: "#demo", Author: tui.FakeBobID, Nick: "bob", Kind: model.KindFile,
 		File: &model.FileRef{CID: "bafybeidemonotesdemonotesdemonotesdemonotesdemo", Name: "notes.txt", Size: 1234}})
+	// files deep in the history: /files and /files all find them without
+	// scrolling back
+	long := time.Now().AddDate(0, -2, 0)
+	fb.AddMessage(model.Message{Buffer: "#demo", Author: tui.FakeAliceID, Nick: "alice", Kind: model.KindFile,
+		Clock: 1, TS: long, File: &model.FileRef{CID: "bafybeidemoslidesdemoslidesdemoslidesdemoslides", Name: "slides.pdf", Size: 3 << 20}})
+	fb.AddMessage(model.Message{Buffer: "#random", Author: tui.FakeBobID, Nick: "bob", Kind: model.KindFile,
+		TS: long, File: &model.FileRef{CID: "bafybeidemophotodemophotodemophotodemophotodemo", Name: "photo.jpg", Size: 840 << 10}})
 	fb.Simulate(*every)
 	if err := tui.Run(fb); err != nil {
 		fmt.Fprintln(os.Stderr, "demo:", err)

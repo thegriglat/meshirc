@@ -86,8 +86,9 @@ type Model struct {
 	emo     picker // emoticon popup (picker.go)
 
 	width, height int
-	sideOff       int               // first buffer shown in the sidebar (see layout)
-	marks         map[*buffer]*item // read marker: last item seen when the buffer was left
+	sideOff       int                // first buffer shown in the sidebar (see layout)
+	marks         map[*buffer]*item  // read marker: last item seen when the buffer was left
+	detached      map[string]*buffer // buffers not open whose files /files all numbered
 
 	nick, selfID string
 	peers        map[string]int
@@ -119,6 +120,7 @@ func newModel(b chat.Backend, listen bool) *Model {
 		listen:        listen,
 		pendingSwitch: map[string]bool{},
 		marks:         map[*buffer]*item{},
+		detached:      map[string]*buffer{},
 		width:         80,
 		height:        24,
 	}
@@ -186,17 +188,27 @@ func (m *Model) isPublic(name string) bool {
 	return false
 }
 
+// bufferTitle is the sidebar title of a new buffer called name.
+func (m *Model) bufferTitle(name string) string {
+	if strings.HasPrefix(name, "@") {
+		return dmTitle(m.b.NickOf(name[1:]), name[1:])
+	}
+	return name
+}
+
 // ensure returns the buffer called name, creating it if needed. Channels are
 // kept before DMs in the sidebar.
 func (m *Model) ensure(name string) (*buffer, bool) {
 	if _, b := m.find(name); b != nil {
 		return b, false
 	}
-	title := name
-	if strings.HasPrefix(name, "@") {
-		title = dmTitle(m.b.NickOf(name[1:]), name[1:])
+	nb := m.detached[name] // files numbered by /files all before it was open
+	if nb != nil {
+		delete(m.detached, name)
+		nb.title = m.bufferTitle(name)
+	} else {
+		nb = newBuffer(name, m.bufferTitle(name))
 	}
-	nb := newBuffer(name, title)
 	if nb.isChannel() {
 		nb.public = m.isPublic(name)
 	}
@@ -394,6 +406,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case historyMsg:
 		m.applyHistory(msg)
+		return m, nil
+
+	case filesMsg:
+		m.showFiles(msg)
 		return m, nil
 
 	case lineMsg:
@@ -962,8 +978,8 @@ func (m *Model) execute(c Command) tea.Cmd {
 		return m.openEntry(cur, e)
 
 	case CmdFiles:
-		m.listFiles(cur)
-		return nil
+		// in the status buffer there are no files of its own: list all
+		return m.filesCmd(here, c.All || cur.isStatus(), c.Text)
 
 	case CmdWho:
 		ch, err := m.targetChannel(c.Channel)

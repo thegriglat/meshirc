@@ -100,7 +100,7 @@ func TestDeletedFileNoLongerResolves(t *testing.T) {
 			t.Fatal("deleted line still clickable as a file")
 		}
 	}
-	m.listFiles(b)
+	enter(m, "/files")
 	if txt := bufText(m, b); !strings.Contains(txt, "deleted by its author") || strings.Count(txt, "oops.txt") != 0 {
 		t.Fatalf("/files:\n%s", txt)
 	}

@@ -390,6 +390,33 @@ func (s *Store) FindFile(buffer, cidOrPrefix string) (model.Message, error) {
 	return scanMessage(s.db.QueryRow(`SELECT `+msgCols+` FROM messages`+prefixWhere+newest, args...))
 }
 
+// Files returns the file messages of buffer ("" = all buffers), oldest
+// first: by buffer when listing all, then by (Clock, TS, ID). Deleted
+// messages are not files any more (HideMessage clears their file_cid).
+func (s *Store) Files(buffer string) ([]model.Message, error) {
+	q := `SELECT ` + msgCols + ` FROM messages WHERE file_cid IS NOT NULL AND kind = ?`
+	args := []any{model.KindFile}
+	if buffer != "" {
+		q += ` AND buffer = ?`
+		args = append(args, buffer)
+	}
+	q += ` ORDER BY buffer, clock, ts, id`
+	rows, err := s.db.Query(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []model.Message
+	for rows.Next() {
+		m, err := scanMessage(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
 // --- peers / nicks ---
 
 // SeenNick records that peerID used nick at ts (keeps the newest per peer).

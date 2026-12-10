@@ -43,6 +43,7 @@ import (
 //	WHO <channel> <nick·abcd>...
 //	CONNECTED <count> <peerID>...       /peers
 //	HIST <buffer> <rfc3339 ts> <nick·abcd>: <text>   /history
+//	FILES <buffer> <name> <size> <cid> <nick·abcd> <rfc3339 ts>   /files [all] [text], then OK <n> files
 //	BUFFER <buffer>                     current buffer changed
 //
 // Stdin EOF or /quit shuts down.
@@ -282,6 +283,28 @@ func (h *headless) exec(ctx context.Context, line string) error {
 			return err
 		}
 		h.printf("OK getting %s", cmd.CID)
+	case tui.CmdFiles:
+		scope := ""
+		if !cmd.All {
+			if err := needBuf(); err != nil {
+				return err
+			}
+			scope = h.cur
+		}
+		msgs, err := c.Files(scope)
+		if err != nil {
+			return err
+		}
+		n := 0
+		for _, m := range msgs {
+			if cmd.Text != "" && !strings.Contains(strings.ToLower(m.File.Name), strings.ToLower(cmd.Text)) {
+				continue
+			}
+			n++
+			h.printf("FILES %s %s %d %s %s %s", bufName(m.Buffer), quoteIfNeeded(m.File.Name), m.File.Size,
+				m.File.CID, who(&m), m.TS.UTC().Format(time.RFC3339))
+		}
+		h.printf("OK %d files", n)
 	case tui.CmdWho:
 		ch, err := channelOr(cmd.Channel)
 		if err != nil {
@@ -296,7 +319,7 @@ func (h *headless) exec(ctx context.Context, line string) error {
 		}
 		h.printf("CONNECTED %d %s", len(ps), strings.Join(ids, " "))
 	case tui.CmdHelp:
-		h.printf("OK commands: /join /create /part /nick /msg /me /invite /link /share /get /delete /rekey /who /peers /id /buffer /history /quit")
+		h.printf("OK commands: /join /create /part /nick /msg /me /invite /link /share /get /files /delete /rekey /who /peers /id /buffer /history /quit")
 	case tui.CmdDelete:
 		if err := needBuf(); err != nil {
 			return err

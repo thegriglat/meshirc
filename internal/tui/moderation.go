@@ -99,9 +99,15 @@ func (m *Model) applyDeleted(ev chat.Event) {
 	if ev.Msg == nil {
 		return
 	}
-	_, b := m.find(ev.Buffer)
+	b := m.fileBuffer(ev.Buffer, false)
 	if b == nil {
 		return
+	}
+	// the file keeps its number, but it no longer resolves; /files rows
+	// of it now say so
+	if e := b.fileMsgs[ev.Msg.ID]; e != nil {
+		e.deleted = true
+		e.changed()
 	}
 	for _, it := range b.items {
 		if it.kind == itemMsg && it.msg.ID == ev.Msg.ID {
@@ -110,11 +116,7 @@ func (m *Model) applyDeleted(ev chat.Event) {
 			it.msg = &ph
 			it.highlight = false
 			it.cache = nil
-			if it.file != nil { // keep the number, but it no longer resolves
-				it.file.deleted = true
-				it.file.changed()
-				it.file = nil
-			}
+			it.file = nil
 			return
 		}
 	}

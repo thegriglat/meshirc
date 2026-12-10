@@ -99,6 +99,12 @@ func (it *item) render(w int, ownNick string) []string {
 	case itemNotice:
 		col, colW = styleDim.Render(markNotice), len(markNotice)
 		body, bodyStyle = it.text, styleDim
+		if it.file != nil { // a /files row: follows the file's state
+			body, bodyStyle = it.fileRowText(), styleFile
+			if it.file.deleted {
+				bodyStyle = styleDim
+			}
+		}
 	case itemError:
 		col, colW = styleErr.Bold(true).Render(markError), len(markError)
 		body, bodyStyle = it.text, styleErr

@@ -32,7 +32,9 @@ type item struct {
 	text      string         // non-message items
 	highlight bool
 	accepted  bool       // KindInvite: already accepted with /accept or a click
-	file      *fileEntry // KindFile: the numbered file (shared by its messages)
+	file      *fileEntry // KindFile: the numbered file (shared by its messages); a /files row: the listed file
+	fileBuf   *buffer    // a /files row: the buffer file belongs to (may be another one)
+	fileTag   bool       // a /files all row: starts with the buffer title
 
 	// render cache
 	cacheW    int
@@ -54,6 +56,7 @@ type buffer struct {
 
 	files      []*fileEntry          // files[i].num == i+1
 	fileByCID  map[string]*fileEntry //
+	fileMsgs   map[string]*fileEntry // message ID -> its file (to mark it deleted)
 	sharedFrom map[string]string     // CID -> local path of an own upload whose message is not shown yet
 	xferLines  map[uint64]*item      // transfer ID -> its line, while it is in progress
 
@@ -68,7 +71,7 @@ type buffer struct {
 
 func newBuffer(name, title string) *buffer {
 	return &buffer{name: name, title: title, ids: map[string]bool{}, nicks: map[string]bool{},
-		fileByCID: map[string]*fileEntry{}, sharedFrom: map[string]string{}, xferLines: map[uint64]*item{}}
+		fileByCID: map[string]*fileEntry{}, fileMsgs: map[string]*fileEntry{}, sharedFrom: map[string]string{}, xferLines: map[uint64]*item{}}
 }
 
 func (b *buffer) isStatus() bool  { return b.name == "" }

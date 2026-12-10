@@ -184,6 +184,11 @@ func TestHeadlessSmoke(t *testing.T) {
 	os.WriteFile(src, []byte("file body"), 0o600)
 	a.send("/share " + src)
 	cid := b.wait(`^FILE #smoke note\.txt 9 (\S+) alice·`)[1]
+	b.send("/files NOTE")
+	b.wait(`^FILES #smoke note\.txt 9 ` + cid + ` alice·\S{4} \d{4}-\d\d-\d\dT`)
+	b.wait(`^OK 1 files$`)
+	b.send("/files all nothing")
+	b.wait(`^OK 0 files$`)
 	b.send("/get " + cid[:10])
 	path := b.wait(`^TRANSFER #smoke saved (.+) \(9 B\)$`)[1]
 	if got, err := os.ReadFile(path); err != nil || string(got) != "file body" {
