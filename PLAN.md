@@ -12,7 +12,7 @@
 | Сеть | Публичная IPFS DHT + mDNS, relay v2, hole punching, AutoNAT |
 | Идентичность | Ed25519-ключ узла (PeerID). Ник = отображаемое имя, показывается как `nick·abcd` (последние 4 символа PeerID) |
 | Канал | `#имя` + секрет. Без секрета = публичный канал (ключи выводятся из имени) |
-| Ключи | HKDF-SHA256 из секрета → topic, rendezvous, msg key, file key (`internal/crypto`) |
+| Ключи | HKDF-SHA256 из секрета → topic, msg key, file key, rendezvous (`"rdv"+номер суток UTC`, меняется ежедневно) (`internal/crypto`) |
 | Сообщения | Тело (JSON `model.Body`) шифруется XChaCha20-Poly1305 ключом msg, кладётся в запись журнала |
 | История | Свой append-only Merkle-DAG журнал (`internal/mlog`), блоки в IPFS, подписи авторов. Редактирования/удаления нет |
 | Синхронизация | Новая запись рассылается целиком через gossipsub; пропуски докачиваются по `prev` через bitswap |
@@ -56,7 +56,7 @@ internal/tui     bubbletea UI поверх chat.Backend
 - `heads` рассылается: при входе в канал, когда в топик пришёл новый пир (`PeerJoins`),
   и раз в 60 с. Приём `heads`: `log.Sync(heads, maxDepth)` в фоне
   (maxDepth = 500 при первом входе в канал, дальше 0).
-- `Rendezvous(ChannelKeys.Rendezvous)` пока канал открыт; при входе по ссылке
+- `Rendezvous(Topic, ChannelKeys.Rendezvous)` пока канал открыт (точки встречи текущих и прошлых суток, ротация без перезапуска); при входе по ссылке
   дополнительно `Connect(inviter)`.
 
 ## DM (реализует chat)
@@ -112,7 +112,7 @@ Payload по `/meshirc/dm/1.0.0` = JSON `model.Body` (kind text/action/invite).
 
 ### Фаза 1 — итог
 Сделано. ipfs-lite не собирается с kad-dht v0.43, поэтому `node` собран прямо на boxo
-(bitswap, blockservice, UnixFS). Блоки журнала в DHT не анонсируются (только корни файлов).
+(bitswap, blockservice, UnixFS). В DHT ничего не анонсируется и не ищется (ни блоки журнала, ни файлы): bitswap спрашивает подключённых пиров.
 
 ### Фаза 2 — параллельно
 | Агент | Что | Проверка |
