@@ -83,7 +83,9 @@ type Model struct {
 	histIdx int
 	draft   string
 	comp    completion
-	emo     picker // emoticon popup (picker.go)
+	emo     picker   // emoticon popup (picker.go)
+	cmdp    cmdPopup // command popup (cmdpopup.go)
+	nav     navState // Ctrl+X, "new below" (nav.go)
 
 	width, height int
 	sideOff       int               // first buffer shown in the sidebar (see layout)
@@ -332,6 +334,7 @@ func (m *Model) addMessage(msg model.Message) {
 		return
 	}
 	m.adjustScroll(b, it)
+	m.noteBelow(b, msg.Mine)
 	if b == m.current() || msg.Mine {
 		return
 	}
@@ -514,7 +517,7 @@ func (m *Model) handleEvent(ev chat.Event) tea.Cmd {
 }
 
 func (m *Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
-	if m.emo.open && m.pickerKey(k) {
+	if m.emo.open && m.pickerKey(k) || m.cmdPopupKey(k) {
 		return m, nil
 	}
 	if k.Type != tea.KeyTab {
@@ -539,6 +542,9 @@ func (m *Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.askShare(strings.TrimSpace(text), paths)
 			return m, nil
 		}
+	}
+	if cmd, ok := m.navKey(k); ok {
+		return m, cmd
 	}
 	switch k.Type {
 	case tea.KeyCtrlC:
@@ -574,6 +580,7 @@ func (m *Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 	m.input, cmd = m.input.Update(k)
 	m.pickerSync(k)
+	m.cmdSync()
 	return m, cmd
 }
 
@@ -637,6 +644,7 @@ func (m *Model) page() int { return max(m.timelineHeight()-1, 1) }
 // it asks the backend for older history.
 func (m *Model) scrollUp(n int) tea.Cmd {
 	b := m.current()
+	m.leaveBottom(b)
 	ms := m.maxScroll(b)
 	atTop := b.scroll >= ms
 	b.scroll = min(b.scroll+n, ms)
@@ -693,7 +701,7 @@ func (m *Model) complete() {
 	}
 	val := []rune(m.input.Value())
 	pos := min(m.input.Position(), len(val))
-	if m.completePath(val, pos) {
+	if m.completePath(val, pos) || m.completeCmdChan(val, pos) {
 		return
 	}
 	start := pos
@@ -1009,6 +1017,9 @@ func (m *Model) execute(c Command) tea.Cmd {
 
 	case CmdDelete, CmdRekey:
 		return m.executeModeration(c)
+
+	case CmdBuffer:
+		return m.executeBuffer(c)
 
 	case CmdClear:
 		cur.items = nil
