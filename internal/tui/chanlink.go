@@ -45,28 +45,6 @@ func chanSpans(s string) [][2]int {
 	return out
 }
 
-// renderChans renders a wrapped body line with st, channel mentions in
-// styleChan.
-func renderChans(l string, st lipgloss.Style) string {
-	spans := chanSpans(l)
-	if len(spans) == 0 {
-		return st.Render(l)
-	}
-	var b strings.Builder
-	prev := 0
-	for _, sp := range spans {
-		if sp[0] > prev {
-			b.WriteString(st.Render(l[prev:sp[0]]))
-		}
-		b.WriteString(styleChan.Render(l[sp[0]:sp[1]]))
-		prev = sp[1]
-	}
-	if prev < len(l) {
-		b.WriteString(st.Render(l[prev:]))
-	}
-	return b.String()
-}
-
 // chanAt returns the channel mention under screen column x of a rendered
 // timeline row (x relative to the row start), or "".
 func chanAt(row string, x int) string {

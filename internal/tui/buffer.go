@@ -35,12 +35,14 @@ type item struct {
 	file      *fileEntry // KindFile: the numbered file (shared by its messages); a /files row: the listed file
 	fileBuf   *buffer    // a /files row: the buffer file belongs to (may be another one)
 	fileTag   bool       // a /files all row: starts with the buffer title
+	summary   *item      // presence.go: the summary of the run this notice starts
 
 	// render cache
 	cacheW    int
 	cacheNick string
 	cacheVer  int // file.ver the cache was rendered for
 	cache     []string
+	layout    *bodyLayout // urls.go: where the cached lines put the body
 }
 
 // buffer is one sidebar entry: status, #channel or @peer DM.

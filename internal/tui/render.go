@@ -124,27 +124,34 @@ func (it *item) render(w int, ownNick string) []string {
 	prefix := styleDim.Render(ts) + " " + pad + col + " " + styleSep.Render(colSep) + " "
 
 	pw := lipgloss.Width(prefix)
-	render := func(l string) string { return bodyStyle.Render(l) }
+	bl := &bodyLayout{text: body, col: pw}
 	if links {
-		render = func(l string) string { return renderChans(l, bodyStyle) }
+		bl.spans = bodySpans(body, ownNick)
 	}
-	var lines []string
-	if w-pw >= minBodyW {
-		for i, l := range wrap(body, w-pw) {
-			if i == 0 {
-				lines = append(lines, prefix+render(l))
-			} else {
-				lines = append(lines, strings.Repeat(" ", pw-2)+styleSep.Render(colSep)+" "+render(l))
-			}
-		}
-	} else {
+	if w-pw < minBodyW {
 		// too narrow for a hanging indent: wrap the prefix together with
 		// the body, unstyled prefix to keep wrapping exact.
-		plain := stripANSI(prefix) + body
-		for _, l := range wrap(plain, w) {
-			lines = append(lines, bodyStyle.Render(l))
+		pp := stripANSI(prefix)
+		bl.text, bl.col = pp+body, 0
+		for i := range bl.spans {
+			bl.spans[i].start += len(pp)
+			bl.spans[i].end += len(pp)
 		}
 	}
+	bl.ranges = wrapRanges(bl.text, w-bl.col)
+	var lines []string
+	for i, r := range bl.ranges {
+		l := renderRange(bl.text, r, bl.spans, bodyStyle, it.highlight)
+		switch {
+		case bl.col == 0:
+		case i == 0:
+			l = prefix + l
+		default:
+			l = strings.Repeat(" ", pw-2) + styleSep.Render(colSep) + " " + l
+		}
+		lines = append(lines, l)
+	}
+	it.layout = bl
 	it.cache, it.cacheW, it.cacheNick = lines, w, ownNick
 	if it.file != nil {
 		it.cacheVer = it.file.ver

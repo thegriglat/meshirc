@@ -566,6 +566,8 @@ var demoLines = []string{
 	"yes, larger files only on /get",
 	"this is a deliberately long line to show soft wrapping in the timeline: lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua",
 	"brb coffee",
+	"relay docs: https://docs.libp2p.io/concepts/nat/circuit-relay/ (the v2 part)",
+	"run `go run ./internal/tui/demo -every 1s` to see it move",
 }
 
 func randN(n int) int {
