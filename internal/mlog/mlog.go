@@ -815,7 +815,8 @@ func (l *Log) commit(found []*Entry, newBad []cid.Cid) ([]*Entry, error) {
 // log. It runs on the first Append, Sync or Ingest after Open.
 //
 // The walk goes through known entries and through unknown entries that are
-// stored locally and valid; the latter (and unknown heads, even if not
+// stored locally (with their payload, see payloadReady) and valid; the
+// latter (and unknown heads, even if not
 // stored locally) are pending: committed to the heads but never marked known
 // (crash between SetHeads and MarkKnown). Every unknown CID referenced by a
 // walked entry is in the frontier.
@@ -884,6 +885,20 @@ func (l *Log) ensureFrontier(ctx context.Context) error {
 			continue // stays in the frontier if referenced; a walk marks it bad
 		}
 		if !known {
+			// A commit only follows a complete payload phase, so an entry
+			// left by a crash has its payload stored (or retracted). A
+			// skeleton without one was fetched by a walk that then failed:
+			// a plain hole, like a block not stored at all.
+			ok, err := l.payloadReady(ctx, e)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				if it.head {
+					pending[it.c] = struct{}{}
+				}
+				continue
+			}
 			pending[it.c] = struct{}{}
 		}
 		for _, p := range e.Prev {
@@ -904,6 +919,18 @@ func (l *Log) ensureFrontier(ctx context.Context) error {
 	l.frontierInit = true
 	l.mu.Unlock()
 	return nil
+}
+
+// payloadReady reports whether e's payload needs no fetch: none, inline
+// (v1), retracted or stored locally.
+func (l *Log) payloadReady(ctx context.Context, e *Entry) (bool, error) {
+	if !e.Payload.Defined() {
+		return true, nil
+	}
+	if dropped, err := l.st.IsDropped(l.id, e.CID, e.Author); err != nil || dropped {
+		return dropped, err
+	}
+	return l.bs.Has(ctx, e.Payload)
 }
 
 // --- wire format ---
