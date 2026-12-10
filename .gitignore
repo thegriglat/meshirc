@@ -1,4 +1,5 @@
 /meshirc
 /dist/
 *.test
-.claude/
+.claude/*
+!.claude/skills/
