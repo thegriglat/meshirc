@@ -74,11 +74,16 @@ type Options struct {
 	// Nick is the own nick. "" = the one persisted in Store, else "anon".
 	// A non-empty value is validated and persisted.
 	Nick string
-	// DownloadDir is the default directory for Get.
+	// DownloadDir is the default directory for Get, unless the downloads
+	// setting (/set downloads) is set.
 	DownloadDir string
+	// DownloadDirFixed: DownloadDir was given explicitly (--downloads) and
+	// takes precedence over the downloads setting.
+	DownloadDirFixed bool
 	// AutoFetchMax: files up to this size (bytes) shared in joined channels
 	// are fetched in the background so their blocks are stored locally.
-	// 0 = DefaultAutoFetchMax, negative = disabled.
+	// 0 = DefaultAutoFetchMax, negative = disabled. The autofetch setting
+	// (/set autofetch, MB) overrides it.
 	AutoFetchMax int64
 	// HeadsInterval is how often heads are announced in each channel.
 	// 0 = DefaultHeadsInterval.
@@ -124,6 +129,8 @@ type Client struct {
 	chans    map[string]*channel // key: lowercased name
 	nicks    map[string]string   // peer ID → last known nick
 	dmOpened map[string]bool     // DM buffers announced with EvDMOpened
+	away     awayState           // own and peers' away state (away.go)
+	settings map[string]string   // user settings as stored (settings.go)
 
 	fetchMu      sync.Mutex
 	fetching     map[string]bool // auto-fetch in flight by CID
@@ -196,6 +203,10 @@ func New(ctx context.Context, opts Options) (*Client, error) {
 		fetchSem:  make(chan struct{}, 2),
 	}
 	c.idCard = keys.IDCard(c.selfStr, c.ageRcpt)
+	if err := c.loadSettings(); err != nil {
+		cancel()
+		return nil, err
+	}
 
 	c.bg.Go(c.dmLoop)
 	c.bg.Go(c.peersLoop)

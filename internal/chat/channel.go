@@ -382,6 +382,7 @@ func (ch *channel) publish(ctx context.Context, env envelope) error {
 
 // announce publishes the current log heads (if any).
 func (ch *channel) announce() {
+	ch.refreshAway()
 	heads := ch.log.Heads()
 	if len(heads) == 0 {
 		return
@@ -405,6 +406,8 @@ func (ch *channel) handle(m node.TopicMsg) {
 	switch env.T {
 	case envEntry:
 		ch.ingest(env.B, env.P)
+	case envAway:
+		ch.handleAway(m)
 	case envHeads:
 		var heads []cid.Cid
 		for _, s := range env.H {

@@ -44,6 +44,11 @@ var commands = []cmdSpec{
 	{name: "query", forms: []cmdForm{{"nick", "open a direct message buffer without sending"}}},
 	{name: "close", bare: true, forms: []cmdForm{{"[buffer]", "close a DM buffer (channels: /part)"}}},
 	{name: "topic", bare: true, forms: []cmdForm{{"[text | -]", "show or set the channel topic; - removes it"}}},
+	{name: "away", bare: true, forms: []cmdForm{{"[text]", "mark yourself away; without text: back"}}},
+	{name: "back", bare: true, forms: []cmdForm{{"", "no longer away"}}},
+	{name: "ping", bare: true, forms: []cmdForm{{"[nick]", "round trip time to a peer (in a DM: that peer)"}}},
+	{name: "retry", bare: true, arg: argChan, forms: []cmdForm{{"[#chan]", "search the DHT for peers now (no channel: all)"}}},
+	{name: "set", bare: true, forms: []cmdForm{{"[key [value]]", "settings: highlight, bell, downloads, autofetch (- resets)"}}},
 	{name: "me", forms: []cmdForm{{"text", "action"}}},
 	{name: "invite", forms: []cmdForm{
 		{"nick [#chan]", "send an invite link by DM"},

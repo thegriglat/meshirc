@@ -302,6 +302,9 @@ func ParseCommand(line string) (Command, error) {
 		}
 		return Command{Kind: CmdBuffer, Target: args[0]}, nil
 	}
+	if c, ok, err := parseMisc(name, rest, args); ok {
+		return c, err
+	}
 	// a table entry without a case here: a bug, caught by TestCommandTable
 	return Command{}, fmt.Errorf("unknown command /%s (try /help)", name)
 }

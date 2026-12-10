@@ -103,6 +103,8 @@ type Model struct {
 	ask           *shareAsk       // dropped files waiting for Enter/Esc
 	declined      string          // the line whose share was declined: Enter sends it as text
 	quitting      bool
+
+	misc miscState // /away, /set highlight and bell, focus (misc.go)
 }
 
 func newModel(b chat.Backend, listen bool) *Model {
@@ -128,6 +130,7 @@ func newModel(b chat.Backend, listen bool) *Model {
 		width:         80,
 		height:        24,
 	}
+	m.loadSettings()
 	m.buffers = []*buffer{newBuffer("", "status")}
 	m.status().items = append(m.status().items, &item{kind: itemNotice, ts: time.Now(),
 		text: "welcome to meshirc — /join #chan to start, /help for commands"})
@@ -352,6 +355,7 @@ func (m *Model) addMessage(msg model.Message) {
 	if it == nil {
 		return
 	}
+	m.noteMessage(b, it)
 	m.adjustScroll(b, it)
 	m.noteBelow(b, msg.Mine)
 	if b == m.current() || msg.Mine {
@@ -370,6 +374,9 @@ func (m *Model) addMessage(msg model.Message) {
 
 // Update implements tea.Model.
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if cmd, ok := m.updateMisc(msg); ok {
+		return m, cmd
+	}
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = max(msg.Width, 0), max(msg.Height, 0)
@@ -476,6 +483,7 @@ func (m *Model) applyHistory(msg historyMsg) {
 		// older lines land above the view: the offset from the bottom
 		// stays valid, so no scroll adjustment.
 		if it := b.addMessage(mm, m.nick); it != nil {
+			m.markHighlight(it)
 			added++
 		}
 	}
@@ -528,6 +536,8 @@ func (m *Model) handleEvent(ev chat.Event) tea.Cmd {
 		m.applyDeleted(ev)
 	case chat.EvTopic:
 		m.applyTopic(ev)
+	case chat.EvAway:
+		m.applyAway(ev)
 	case chat.EvPeers:
 		return m.applyPeers(ev)
 	case chat.EvPresence:
@@ -1041,6 +1051,9 @@ func (m *Model) execute(c Command) tea.Cmd {
 
 	case CmdTopic, CmdClose, CmdQuery:
 		return m.executeTopic(c)
+
+	case CmdAway, CmdPing, CmdRetry, CmdSet:
+		return m.executeMisc(c)
 
 	case CmdClear:
 		cur.items = nil

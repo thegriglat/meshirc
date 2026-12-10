@@ -181,7 +181,7 @@ func TestCmdPopupInsert(t *testing.T) {
 	typeKeys(m, "/p")
 	send(m, key(tea.KeyDown))
 	send(m, key(tea.KeyEnter))
-	if v := m.input.Value(); v != "/peers " {
+	if v := m.input.Value(); v != "/ping " { // /part, /ping, /peers in table order
 		t.Fatalf("down enter: %q", v)
 	}
 	// an exact command without arguments runs

@@ -137,7 +137,7 @@ func (c *Client) Get(ctx context.Context, buffer, cidOrPrefix, dir string) error
 		return fmt.Errorf("bad file CID: %w", err)
 	}
 	if dir == "" {
-		dir = c.opts.DownloadDir
+		dir = c.downloadDir()
 	}
 	if dir == "" {
 		return errors.New("no download directory configured")
@@ -272,7 +272,7 @@ func sanitizeFileName(name string) string {
 // autoFetch pulls the ciphertext of a small shared file into the local
 // blockstore in the background.
 func (c *Client) autoFetch(ch *channel, ref model.FileRef) {
-	if c.opts.AutoFetchMax < 0 || ref.Size > c.opts.AutoFetchMax {
+	if limit := c.autoFetchMax(); limit < 0 || ref.Size > limit {
 		return
 	}
 	root, err := cid.Decode(ref.CID)

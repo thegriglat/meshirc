@@ -31,6 +31,10 @@ const (
 	// model.KindTopic; Text "" = cleared). The timeline line comes
 	// separately as EvMessage.
 	EvTopic
+	// EvAway: the away state of peer Text changed (PeerAway has the new
+	// one; Text == SelfID for the own state, see SetAway). Buffer is
+	// where it was learned ("#chan", "@peer") or "".
+	EvAway
 )
 
 // TransferState is the phase of a file transfer reported in Event.Xfer.
@@ -185,6 +189,36 @@ type Backend interface {
 	// Query resolves a nick ("nick", "nick·abcd") or peer ID like Msg and
 	// returns its DM buffer without sending anything.
 	Query(target string) (buffer string, err error)
+
+	// SetAway marks the user away with a message ("" = back). Not kept
+	// across restarts. While away, the first DM from each peer is answered
+	// once with an automatic KindAway reply, and channel members are told
+	// (sealed with the channel key, outside the log). Emits EvAway.
+	SetAway(ctx context.Context, text string) error
+	// Away returns the own away message, "" when not away.
+	Away() string
+	// PeerAway returns a peer's away message as last learned from a
+	// shared channel or a DM; ok is false when the peer is not known to
+	// be away. Memory only.
+	PeerAway(peerID string) (text string, ok bool)
+
+	// Ping measures the round trip to target (nick, nick·abcd or peer ID).
+	// Without a connection it returns the peer in the result and an error
+	// matching ErrNotConnected, unless connect is set: then it first tries
+	// to connect (about 10 s; failure again matches ErrNotConnected).
+	Ping(ctx context.Context, target string, connect bool) (PingResult, error)
+	// Retry searches the DHT rendezvous of channel ("" = every joined
+	// channel) for peers now instead of waiting for the timer, and returns
+	// how many distinct peers were found. Blocks up to about 30 s.
+	// ErrNoDHT without the DHT.
+	Retry(ctx context.Context, channel string) (int, error)
+
+	// Setting returns the effective value of a user setting (SettingKeys;
+	// the default when unset). Memory only.
+	Setting(key string) (string, error)
+	// SetSetting validates, persists and applies a setting and returns the
+	// value as stored; value "" resets it to the default.
+	SetSetting(key, value string) (string, error)
 
 	Close() error
 }

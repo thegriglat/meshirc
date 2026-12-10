@@ -60,6 +60,7 @@ type FakeBackend struct {
 	GetErr error
 
 	xferID uint64
+	fmisc  fakeMisc // away, ping, retry, settings (fake_misc.go)
 }
 
 // NewFakeBackend returns a fake with the given own nick. Peers alice and bob

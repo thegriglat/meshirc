@@ -23,6 +23,10 @@ const (
 	// KindTopic: channel topic (Body.Text; "" clears it). The current topic
 	// of a channel is its newest topic entry in model.Cursor order.
 	KindTopic = "topic"
+	// KindAway is DM only and never cached: the automatic reply of an
+	// away user to the first message of each peer, Body.Text = the away
+	// message.
+	KindAway = "away"
 )
 
 // FileRef describes an encrypted file stored in IPFS.
@@ -64,6 +68,9 @@ type Body struct {
 	Age string `json:"age,omitempty"`
 	// Rekey is set for KindRekey.
 	Rekey *Rekey `json:"rekey,omitempty"`
+	// Away is set in DMs only (never in channel log entries, which are
+	// kept forever): the sender's away message, "" = not away.
+	Away string `json:"away,omitempty"`
 }
 
 // Message is a decrypted, verified message as stored in the local cache and
