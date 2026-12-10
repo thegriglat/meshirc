@@ -41,7 +41,13 @@ func (m *Model) handleMouse(ev tea.MouseMsg) tea.Cmd {
 			return nil
 		}
 		if l.inTimeline(ev.X, ev.Y) {
-			it := m.timelineWindow(l).itemAt(l, ev.Y)
+			w := m.timelineWindow(l)
+			it := w.itemAt(l, ev.Y)
+			if it != nil && it.kind == itemMsg {
+				if ch := chanAt(w.rowAt(l, ev.Y), ev.X-l.tlX); ch != "" {
+					return m.clickChan(ch)
+				}
+			}
 			if isInvite(it) {
 				if it.accepted {
 					ch, _ := inviteChannel(it.msg.Text)

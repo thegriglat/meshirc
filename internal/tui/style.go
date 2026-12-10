@@ -39,6 +39,7 @@ var (
 	styleBar       = lipgloss.NewStyle().Background(colBarBg).Foreground(colBarFg)
 	styleSel       = lipgloss.NewStyle().Background(colSelBg).Foreground(colText)
 	styleBadge     = lipgloss.NewStyle().Background(colAccent).Foreground(colBadgeFg).Bold(true)
+	styleChan      = lipgloss.NewStyle().Foreground(colHighlight).Underline(true)
 	styleTagPub    = lipgloss.NewStyle().Foreground(colHighlight)
 	styleBadgeHL   = lipgloss.NewStyle().Background(colHighlight).Foreground(colBadgeFg).Bold(true)
 

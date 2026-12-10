@@ -70,6 +70,7 @@ func (it *item) render(w int, ownNick string) []string {
 	colW := 0
 	var body string
 	bodyStyle := styleText
+	links := false // body may hold #channel mentions
 
 	switch it.kind {
 	case itemMsg:
@@ -78,7 +79,7 @@ func (it *item) render(w int, ownNick string) []string {
 		case model.KindAction:
 			col, colW = styleAction.Render(markAction), len(markAction)
 			body = displayNick(m.Nick, m.Author) + " " + sanitize(m.Text)
-			bodyStyle = styleAction
+			bodyStyle, links = styleAction, true
 		default:
 			col, colW = nickCell(m.Nick, m.Author, m.Mine, maxNick)
 			switch m.Kind {
@@ -90,7 +91,7 @@ func (it *item) render(w int, ownNick string) []string {
 				body = sanitize(m.Text)
 				bodyStyle = styleDim.Italic(true)
 			default:
-				body = sanitize(m.Text)
+				body, links = sanitize(m.Text), true
 			}
 		}
 	case itemNotice:
@@ -115,13 +116,17 @@ func (it *item) render(w int, ownNick string) []string {
 	prefix := styleDim.Render(ts) + " " + pad + col + " " + styleSep.Render(colSep) + " "
 
 	pw := lipgloss.Width(prefix)
+	render := func(l string) string { return bodyStyle.Render(l) }
+	if links {
+		render = func(l string) string { return renderChans(l, bodyStyle) }
+	}
 	var lines []string
 	if w-pw >= minBodyW {
 		for i, l := range wrap(body, w-pw) {
 			if i == 0 {
-				lines = append(lines, prefix+bodyStyle.Render(l))
+				lines = append(lines, prefix+render(l))
 			} else {
-				lines = append(lines, strings.Repeat(" ", pw-2)+styleSep.Render(colSep)+" "+bodyStyle.Render(l))
+				lines = append(lines, strings.Repeat(" ", pw-2)+styleSep.Render(colSep)+" "+render(l))
 			}
 		}
 	} else {

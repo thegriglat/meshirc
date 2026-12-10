@@ -125,6 +125,15 @@ func (m *Model) timelineWindow(l layout) window {
 	return window{lines: lines, owners: owners, start: start, end: end, pad: l.mainH - (end - start)}
 }
 
+// rowAt returns the rendered timeline row at screen row y, or "".
+func (w window) rowAt(l layout, y int) string {
+	r := y - l.mainY - w.pad
+	if !l.inMain(y) || r < 0 || w.start+r >= w.end {
+		return ""
+	}
+	return w.lines[w.start+r]
+}
+
 // itemAt returns the timeline item drawn at screen row y, or nil.
 func (w window) itemAt(l layout, y int) *item {
 	r := y - l.mainY - w.pad
