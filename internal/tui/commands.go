@@ -37,7 +37,7 @@ const (
 	CmdQuit
 	CmdClear
 	CmdAccept  // Channel ("" = newest pending invite, current buffer first)
-	CmdOpen    // Num (0 = newest file of the buffer)
+	CmdOpen    // Num (0 = newest file of the buffer), or Paths: one local path to open
 	CmdFiles   // All: every buffer (else the current one); Text: part of the file name to look for ("" = all files)
 	CmdDelete  // N: delete the N-th last own message of the current buffer (1 = last)
 	CmdRekey   // Channel ("" = current buffer), Nicks: members to exclude
@@ -224,19 +224,26 @@ func ParseCommand(line string) (Command, error) {
 
 	case "open":
 		c := Command{Kind: CmdOpen}
-		switch len(args) {
-		case 0:
-		case 1:
+		if len(args) == 1 {
 			n, isNum, err := fileNum(args[0])
 			if err != nil {
 				return Command{}, err
 			}
-			if !isNum {
-				return Command{}, usage("/open [N]")
+			if isNum {
+				c.Num = n
+				return c, nil
 			}
-			c.Num = n
-		default:
-			return Command{}, usage("/open [N]")
+		}
+		if len(args) > 0 {
+			// a local file or directory, quoted like /share paths
+			ps := shareArgs(rest)
+			if len(ps) != 1 {
+				return Command{}, usage("/open [N|path]")
+			}
+			if _, err := os.Stat(ps[0]); err != nil {
+				return Command{}, usage("/open [N|path]")
+			}
+			c.Paths = ps
 		}
 		return c, nil
 

@@ -155,6 +155,7 @@ func TestPathCompletion(t *testing.T) {
 	reset := func(s string) {
 		m.input.SetValue("")
 		typeText(m, s)
+		send(m, key(tea.KeyEsc)) // close the path popup: Tab completes as without it
 	}
 
 	reset("/share " + dir + "/my")

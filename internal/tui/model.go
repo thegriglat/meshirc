@@ -83,9 +83,10 @@ type Model struct {
 	histIdx int
 	draft   string
 	comp    completion
-	emo     picker   // emoticon popup (picker.go)
-	cmdp    cmdPopup // command popup (cmdpopup.go)
-	nav     navState // Ctrl+X, "new below" (nav.go)
+	emo     picker    // emoticon popup (picker.go)
+	cmdp    cmdPopup  // command popup (cmdpopup.go)
+	pathp   pathPopup // /share and /open path popup (pathpopup.go)
+	nav     navState  // Ctrl+X, "new below" (nav.go)
 
 	width, height int
 	sideOff       int                // first buffer shown in the sidebar (see layout)
@@ -564,7 +565,7 @@ func (m *Model) handleEvent(ev chat.Event) tea.Cmd {
 }
 
 func (m *Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
-	if m.emo.open && m.pickerKey(k) || m.cmdPopupKey(k) {
+	if m.emo.open && m.pickerKey(k) || m.pathKey(k) || m.cmdPopupKey(k) {
 		return m, nil
 	}
 	if k.Type != tea.KeyTab {
@@ -608,7 +609,7 @@ func (m *Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.focus((m.cur - 1 + len(m.buffers)) % len(m.buffers))
 		return m, nil
 	case tea.KeyTab:
-		m.complete()
+		m.complete() // the path popup stays closed until the next typing key
 		return m, nil
 	case tea.KeyF2:
 		return m, m.toggleMembers()
@@ -633,6 +634,7 @@ func (m *Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	m.input, cmd = m.input.Update(k)
 	m.pickerSync(k)
 	m.cmdSync()
+	m.pathSync()
 	return m, cmd
 }
 
@@ -1000,6 +1002,9 @@ func (m *Model) execute(c Command) tea.Cmd {
 		})
 
 	case CmdOpen:
+		if len(c.Paths) == 1 {
+			return m.launch(here, c.Paths[0])
+		}
 		e, err := cur.fileByNum(c.Num)
 		if err != nil {
 			return fail(err)

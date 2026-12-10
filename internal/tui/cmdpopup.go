@@ -117,6 +117,7 @@ func (m *Model) cmdInsert(c *cmdSpec) {
 	m.input.CursorEnd()
 	m.cmdp = cmdPopup{}
 	m.comp = completion{}
+	m.pathSync() // "/share ": the path popup lists the current directory
 }
 
 // cmdSync runs after the input handled a typing key.
@@ -135,7 +136,7 @@ func (m *Model) cmdSync() {
 // cmdGeometry places the list over the bottom of the timeline, left-aligned
 // with the input text, or the hint on the last timeline row.
 func (m *Model) cmdGeometry(l layout) cmdBox {
-	if l.mainH < 1 {
+	if l.mainH < 1 || l.path.ok {
 		return cmdBox{}
 	}
 	if c := m.cmdHint(); c != nil {

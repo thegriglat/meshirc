@@ -92,7 +92,7 @@ and paths. `/help` prints the same list.
 | **Files** | |
 | `/share path...` | share files to the current channel (or drop files on the terminal) |
 | `/get [N\|cid] [dir]` | download file N of this buffer (default: the newest) |
-| `/open [N]` | open file N with its program (downloads it first) |
+| `/open [N\|path]` | open file N with its program (downloads it first), or a local file |
 | `/files [all] [text]` | list files of this buffer (`all`: every buffer), filtered by name |
 | **Fun** | |
 | `/art name [args…]` | send an art (a text file) as a block; `{me}`, `{1}`… are filled in |
@@ -121,6 +121,7 @@ and paths. `/help` prints the same list.
 | Up / Down | input history |
 | Tab | complete `/commands`, `#channels`, nicks, `/share` paths and `/art` names |
 | `/` at line start, `:` at word start | command popup, emoticon picker (Up/Down, Tab/Enter, Esc) |
+| path after `/share ` or `/open ` | popup of that folder's entries matching the typed name anywhere (Up/Down, Tab/Enter insert, a folder opens; Esc) |
 | F2 | show or hide the member list |
 | Ctrl+C | quit |
 
