@@ -83,9 +83,10 @@ type Backend interface {
 	// dir ("" = default download dir). Progress/result come as EvTransfer.
 	Get(ctx context.Context, buffer, cidOrPrefix, dir string) error
 
-	// History returns cached messages of a buffer, oldest→newest (see
-	// store.Messages for semantics of before; zero = latest).
-	History(buffer string, limit int, beforeUnixNano int64) ([]model.Message, error)
+	// History returns cached messages of a buffer, oldest→newest in
+	// model.Cursor order (see store.Messages for semantics of before; zero
+	// = latest).
+	History(buffer string, limit int, before model.Cursor) ([]model.Message, error)
 	// Who lists nicks known to be in a channel (topic peers), "nick·abcd".
 	Who(channel string) []string
 	// NickOf returns the display nick for a peer id.

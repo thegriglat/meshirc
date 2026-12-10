@@ -87,6 +87,11 @@ CREATE TABLE peer_age (
 	updated   INTEGER NOT NULL
 );
 `,
+	// 3: messages are ordered by (clock, ts, id), see model.Cursor.
+	`
+DROP INDEX messages_buffer_ts;
+CREATE INDEX messages_buffer_order ON messages(buffer, clock, ts, id);
+`,
 }
 
 // Store is safe for concurrent use.
@@ -279,11 +284,11 @@ func (s *Store) AddMessage(m model.Message) (bool, error) {
 	return n == 1, nil
 }
 
-// Messages returns up to limit messages of buffer ordered oldest→newest,
-// ordered by (TS, Clock, ID). If before is non-zero only messages with
-// TS < before are considered (for scrollback paging); the newest ones win.
-// limit <= 0 means DefaultMessageLimit.
-func (s *Store) Messages(buffer string, limit int, before time.Time) ([]model.Message, error) {
+// Messages returns up to limit messages of buffer ordered oldest→newest by
+// (Clock, TS, ID) (see model.Cursor). If before is non-zero only messages
+// sorting strictly before it are considered (for scrollback paging); the
+// newest ones win. limit <= 0 means DefaultMessageLimit.
+func (s *Store) Messages(buffer string, limit int, before model.Cursor) ([]model.Message, error) {
 	if limit <= 0 {
 		limit = DefaultMessageLimit
 	}
@@ -293,10 +298,12 @@ func (s *Store) Messages(buffer string, limit int, before time.Time) ([]model.Me
 	)
 	if before.IsZero() {
 		rows, err = s.db.Query(`SELECT `+msgCols+` FROM messages WHERE buffer = ?
-			ORDER BY ts DESC, clock DESC, id DESC LIMIT ?`, buffer, limit)
+			ORDER BY clock DESC, ts DESC, id DESC LIMIT ?`, buffer, limit)
 	} else {
-		rows, err = s.db.Query(`SELECT `+msgCols+` FROM messages WHERE buffer = ? AND ts < ?
-			ORDER BY ts DESC, clock DESC, id DESC LIMIT ?`, buffer, before.UnixNano(), limit)
+		rows, err = s.db.Query(`SELECT `+msgCols+` FROM messages WHERE buffer = ?
+			AND (clock, ts, id) < (?, ?, ?)
+			ORDER BY clock DESC, ts DESC, id DESC LIMIT ?`,
+			buffer, int64(before.Clock), toNanos(before.TS), before.ID, limit)
 	}
 	if err != nil {
 		return nil, err
@@ -321,7 +328,7 @@ func (s *Store) Messages(buffer string, limit int, before time.Time) ([]model.Me
 // starts with prefix cid (len ≥ 6). Ambiguous prefix = error.
 // No match returns ErrNotFound.
 func (s *Store) FindFile(buffer, cidOrPrefix string) (model.Message, error) {
-	const newest = ` ORDER BY ts DESC, clock DESC, id DESC LIMIT 1`
+	const newest = ` ORDER BY clock DESC, ts DESC, id DESC LIMIT 1`
 	if cidOrPrefix == "" {
 		return model.Message{}, fmt.Errorf("store: empty file CID")
 	}

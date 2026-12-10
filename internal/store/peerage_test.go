@@ -80,7 +80,12 @@ func TestMigrateFromV1(t *testing.T) {
 	}
 	var v int
 	s.db.QueryRow(`PRAGMA user_version`).Scan(&v)
-	if v != 2 || len(migrations) != 2 {
+	if v != len(migrations) || v < 3 {
 		t.Fatalf("user_version = %d, migrations = %d", v, len(migrations))
+	}
+	var idx int
+	s.db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'messages_buffer_order'`).Scan(&idx)
+	if idx != 1 {
+		t.Fatal("migration 3: order index missing")
 	}
 }

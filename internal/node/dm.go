@@ -28,7 +28,7 @@ func (n *Node) SendDirect(ctx context.Context, p peer.ID, data []byte) error {
 		return errors.New("node: cannot send direct message to self")
 	}
 	if n.host.Network().Connectedness(p) != network.Connected {
-		if err := n.Connect(ctx, p.String()); err != nil {
+		if err := n.connectID(ctx, p); err != nil {
 			return err
 		}
 	}

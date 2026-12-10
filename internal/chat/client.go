@@ -351,11 +351,7 @@ func (c *Client) resolvePeer(target string) (peer.ID, error) {
 // --- history ---
 
 // History implements Backend.
-func (c *Client) History(buffer string, limit int, beforeUnixNano int64) ([]model.Message, error) {
-	var before time.Time
-	if beforeUnixNano != 0 {
-		before = time.Unix(0, beforeUnixNano)
-	}
+func (c *Client) History(buffer string, limit int, before model.Cursor) ([]model.Message, error) {
 	if ch := c.channel(buffer); ch != nil {
 		buffer = ch.name
 	}

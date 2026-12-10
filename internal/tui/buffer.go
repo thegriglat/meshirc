@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"hash/fnv"
+	"math"
 	"sort"
 	"strings"
 	"time"
@@ -64,22 +65,48 @@ func (b *buffer) isStatus() bool  { return b.name == "" }
 func (b *buffer) isChannel() bool { return strings.HasPrefix(b.name, "#") }
 func (b *buffer) isDM() bool      { return strings.HasPrefix(b.name, "@") }
 
-// oldestTS returns the timestamp of the oldest message item.
-func (b *buffer) oldestTS() time.Time {
+// oldestCursor returns the position of the oldest message item, for paging
+// back through history. Without messages it returns a cursor that sorts
+// after every message, so the page is the newest one.
+func (b *buffer) oldestCursor() model.Cursor {
 	for _, it := range b.items {
 		if it.kind == itemMsg {
-			return it.msg.TS
+			return it.msg.Cursor()
 		}
 	}
-	return time.Time{}
+	return model.Cursor{Clock: math.MaxInt64}
 }
 
-// insert adds it keeping items ordered by timestamp (stable: equal
-// timestamps keep arrival order). Returns the index.
+// insert adds it and returns its index. Messages are kept in model.Cursor
+// order (Lamport clock, then author time, then ID), so a reply never shows
+// above what its author had seen even if wall clocks disagree. Other lines
+// (notices, errors, transfers) have no clock: they are appended, and a
+// message landing next to them is placed among them by timestamp (stable:
+// equal timestamps keep arrival order).
 func (b *buffer) insert(it *item) int {
 	i := len(b.items)
-	for i > 0 && b.items[i-1].ts.After(it.ts) {
-		i--
+	if it.kind == itemMsg {
+		key := it.msg.Cursor()
+		// The message goes after the last message that does not sort after
+		// it (lo) and before the first one that does (hi); between them
+		// there are only non-message lines.
+		lo, hi := 0, len(b.items)
+		for j := len(b.items) - 1; j >= 0; j-- {
+			o := b.items[j]
+			if o.kind != itemMsg {
+				continue
+			}
+			if o.msg.Cursor().Compare(key) > 0 {
+				hi = j
+				continue
+			}
+			lo = j + 1
+			break
+		}
+		i = hi
+		for i > lo && b.items[i-1].ts.After(it.ts) {
+			i--
+		}
 	}
 	b.items = append(b.items, nil)
 	copy(b.items[i+1:], b.items[i:])

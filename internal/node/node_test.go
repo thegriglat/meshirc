@@ -291,5 +291,5 @@ func TestConnectByID(t *testing.T) {
 		t.Fatal("garbage target accepted")
 	}
 	// Rendezvous without DHT is a no-op and must not block or panic.
-	b.Rendezvous(ctx, "ns")
+	b.Rendezvous(ctx, "topic", func(time.Time) []string { return []string{"ns"} })
 }

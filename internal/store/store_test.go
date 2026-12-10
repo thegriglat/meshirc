@@ -90,7 +90,7 @@ func TestReopen(t *testing.T) {
 	if ch, _ := s2.Channels(); len(ch) != 1 || ch[0].Secret != "x" {
 		t.Fatalf("channels = %+v", ch)
 	}
-	if ms, _ := s2.Messages("#a", 0, time.Time{}); len(ms) != 1 || ms[0].Text != "hi" {
+	if ms, _ := s2.Messages("#a", 0, model.Cursor{}); len(ms) != 1 || ms[0].Text != "hi" {
 		t.Fatalf("messages = %+v", ms)
 	}
 	if n, _ := s2.NickOf("p1"); n != "Greg" {
@@ -180,11 +180,11 @@ func TestAddMessageRoundTrip(t *testing.T) {
 	if err != nil || ok {
 		t.Fatalf("dup add: %v %v", ok, err)
 	}
-	plain := model.Message{ID: "id2", Buffer: "#a", Kind: model.KindText, Text: "x", TS: local.Add(time.Second)}
+	plain := model.Message{ID: "id2", Buffer: "#a", Kind: model.KindText, Text: "x", TS: local.Add(time.Second), Clock: 8}
 	if ok, err := s.AddMessage(plain); err != nil || !ok {
 		t.Fatal(ok, err)
 	}
-	ms, err := s.Messages("#a", 10, time.Time{})
+	ms, err := s.Messages("#a", 10, model.Cursor{})
 	if err != nil || len(ms) != 2 {
 		t.Fatalf("messages: %v %v", ms, err)
 	}
@@ -202,20 +202,23 @@ func TestAddMessageRoundTrip(t *testing.T) {
 
 func TestMessagesOrderingAndPaging(t *testing.T) {
 	s, _ := openTemp(t)
-	// Insert in shuffled order; ties on ts broken by clock then id.
+	// Insert in shuffled order. Order is by clock, then ts, then id; wall
+	// clocks disagree with the Lamport clock on purpose (a: zero clock but
+	// late ts, f and h: higher clock but earlier ts than predecessors).
 	type spec struct {
 		id    string
 		ts    int
 		clock uint64
 	}
 	specs := []spec{
-		{"e", 3, 1}, {"a", 1, 1}, {"c", 2, 2}, {"b", 2, 1}, {"d", 2, 2},
-		{"f", 4, 0}, {"g", 5, 9}, {"h", 5, 10},
+		{"e", 2, 2}, {"a", 4, 0}, {"h", 3, 10}, {"c", 2, 1}, {"d", 2, 2},
+		{"b", 1, 1}, {"g", 5, 9}, {"f", 0, 3},
 	}
+	at := func(sec int) time.Time { return base.Add(time.Duration(sec) * time.Second) }
 	for _, sp := range specs {
 		if _, err := s.AddMessage(model.Message{
 			ID: sp.id, Buffer: "#x", Kind: model.KindText,
-			TS: base.Add(time.Duration(sp.ts) * time.Second), Clock: sp.clock,
+			TS: at(sp.ts), Clock: sp.clock,
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -230,18 +233,25 @@ func TestMessagesOrderingAndPaging(t *testing.T) {
 		}
 		return b.String()
 	}
+	cur := func(id string, sec int, clock uint64) model.Cursor {
+		return model.Cursor{Clock: clock, TS: at(sec), ID: id}
+	}
 	cases := []struct {
 		limit  int
-		before time.Time
+		before model.Cursor
 		want   string
 	}{
-		{0, time.Time{}, "abcdefgh"},
-		{-1, time.Time{}, "abcdefgh"},
-		{3, time.Time{}, "fgh"},
-		{100, base.Add(3 * time.Second), "abcd"},
-		{2, base.Add(3 * time.Second), "cd"},
-		{2, base.Add(2 * time.Second), "a"},
-		{2, base, ""},
+		{0, model.Cursor{}, "abcdefgh"},
+		{-1, model.Cursor{}, "abcdefgh"},
+		{3, model.Cursor{}, "fgh"},
+		{100, cur("e", 2, 2), "abcd"},
+		{2, cur("e", 2, 2), "cd"},
+		{2, cur("c", 2, 1), "ab"},
+		{2, cur("a", 4, 0), ""},
+		// cursors that are not messages
+		{100, cur("", 2, 2), "abc"},
+		{100, cur("", 100, 9), "abcdefg"},
+		{100, model.Cursor{Clock: 1 << 40}, "abcdefgh"},
 	}
 	for _, c := range cases {
 		ms, err := s.Messages("#x", c.limit, c.before)
@@ -256,7 +266,7 @@ func TestMessagesOrderingAndPaging(t *testing.T) {
 	for i := range 250 {
 		s.AddMessage(model.Message{ID: fmt.Sprintf("big%03d", i), Buffer: "#big", TS: base.Add(time.Duration(i))})
 	}
-	ms, _ := s.Messages("#big", 0, time.Time{})
+	ms, _ := s.Messages("#big", 0, model.Cursor{})
 	if len(ms) != DefaultMessageLimit || ms[0].ID != "big050" || ms[len(ms)-1].ID != "big249" {
 		t.Fatalf("default limit: n=%d first=%s", len(ms), ms[0].ID)
 	}
@@ -421,7 +431,7 @@ func TestConcurrentWriters(t *testing.T) {
 				}
 				// Interleave reads and other writes.
 				if i%10 == 0 {
-					if _, err := s.Messages("#c", 5, time.Time{}); err != nil {
+					if _, err := s.Messages("#c", 5, model.Cursor{}); err != nil {
 						errs <- err
 						return
 					}
@@ -438,7 +448,7 @@ func TestConcurrentWriters(t *testing.T) {
 	for err := range errs {
 		t.Fatal(err)
 	}
-	ms, err := s.Messages("#c", G*N+10, time.Time{})
+	ms, err := s.Messages("#c", G*N+10, model.Cursor{})
 	if err != nil || len(ms) != G*N {
 		t.Fatalf("n=%d err=%v", len(ms), err)
 	}

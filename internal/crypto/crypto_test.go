@@ -9,6 +9,7 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"time"
 
 	"filippo.io/age"
 )
@@ -32,14 +33,14 @@ func TestDeriveChannelKeysVectors(t *testing.T) {
 		{
 			name: "#devs", secret: "",
 			topic:   "meshirc/v1/042c175be98a813dcb468fd95bf2acc2",
-			rdv:     "meshirc/v1/rdv/692f28bd65a84260006dc9547fe8d4fe",
+			rdv:     "meshirc/v1/rdv/c566a1b2fe7087f82dd86534a06a3ed5", // day 20432
 			msgHex:  "58ffda719e31a010746852265460ba33b71ff8ad825273602f01c06c02a94605",
 			fileHex: "f73ab06018ea76996980054dc0befdbb566cffefa3946450ae3862e8f3c73feb",
 		},
 		{
 			name: "#DeVs", secret: "hunter2",
 			topic:   "meshirc/v1/625e63f28f687dffa5d76175dbc0322f",
-			rdv:     "meshirc/v1/rdv/aebed23cc634b28a9e2f2759e7e2a22b",
+			rdv:     "meshirc/v1/rdv/8c086f421541264da6f0c7409b4589d3", // day 20432
 			msgHex:  "19efc073588de5ed550ece5520c16bc793fae4267d6ea15aa554fa7d74f0e8af",
 			fileHex: "a0428865d6e1ffb7f8a2afcd966cefa09c2247a6c63d94145761407af02420c8",
 		},
@@ -49,8 +50,8 @@ func TestDeriveChannelKeysVectors(t *testing.T) {
 		if k.Topic != c.topic {
 			t.Errorf("%s/%q topic = %s, want %s", c.name, c.secret, k.Topic, c.topic)
 		}
-		if k.Rendezvous != c.rdv {
-			t.Errorf("%s/%q rdv = %s, want %s", c.name, c.secret, k.Rendezvous, c.rdv)
+		if r := k.RendezvousDay(20432); r != c.rdv {
+			t.Errorf("%s/%q rdv = %s, want %s", c.name, c.secret, r, c.rdv)
 		}
 		if k.MsgKey != mustHex(t, c.msgHex) {
 			t.Errorf("%s/%q msg key mismatch", c.name, c.secret)
@@ -84,7 +85,7 @@ func TestDeriveChannelKeysProperties(t *testing.T) {
 		if all != c.same {
 			t.Errorf("%s: equal=%v, want %v", c.desc, all, c.same)
 		}
-		if !c.same && (k.Topic == base.Topic || k.Rendezvous == base.Rendezvous ||
+		if !c.same && (k.Topic == base.Topic || k.RendezvousDay(1) == base.RendezvousDay(1) ||
 			k.MsgKey == base.MsgKey || k.FileKey == base.FileKey) {
 			t.Errorf("%s: some component collides: %+v vs %+v", c.desc, k, base)
 		}
@@ -106,9 +107,9 @@ func TestDeriveChannelKeysIndependent(t *testing.T) {
 		t.Fatal("msg and file keys are equal")
 	}
 	topicHex := strings.TrimPrefix(k.Topic, "meshirc/v1/")
-	rdvHex := strings.TrimPrefix(k.Rendezvous, "meshirc/v1/rdv/")
+	rdvHex := strings.TrimPrefix(k.RendezvousDay(0), "meshirc/v1/rdv/")
 	if len(topicHex) != 32 || len(rdvHex) != 32 {
-		t.Fatalf("bad lengths: %q %q", k.Topic, k.Rendezvous)
+		t.Fatalf("bad lengths: %q %q", k.Topic, k.RendezvousDay(0))
 	}
 	if topicHex == rdvHex {
 		t.Fatal("topic and rendezvous are equal")
@@ -403,5 +404,65 @@ func TestEncryptReaderSourceError(t *testing.T) {
 	}
 	if _, err := io.ReadAll(r); !errors.Is(err, boom) {
 		t.Fatalf("err = %v, want boom", err)
+	}
+}
+
+func TestRdvDay(t *testing.T) {
+	cases := []struct {
+		t    time.Time
+		want int64
+	}{
+		{time.Date(1970, 1, 1, 0, 0, 0, 0, time.UTC), 0},
+		{time.Date(1969, 12, 31, 23, 59, 59, 0, time.UTC), -1},
+		{time.Date(1969, 12, 31, 0, 0, 0, 0, time.UTC), -1},
+		{time.Date(1969, 12, 30, 23, 59, 59, 0, time.UTC), -2},
+		{time.Date(2025, 12, 10, 0, 0, 0, 0, time.UTC), 20432},
+		{time.Date(2025, 12, 10, 23, 59, 59, 999999999, time.UTC), 20432},
+		{time.Date(2025, 12, 11, 0, 0, 0, 0, time.UTC), 20433},
+		// the day is UTC, whatever the local zone
+		{time.Date(2025, 12, 11, 0, 30, 0, 0, time.FixedZone("CET", 3600)), 20432},
+		{time.Date(2025, 12, 10, 20, 0, 0, 0, time.FixedZone("EST", -5*3600)), 20433},
+	}
+	for _, c := range cases {
+		if got := RdvDay(c.t); got != c.want {
+			t.Errorf("RdvDay(%v) = %d, want %d", c.t, got, c.want)
+		}
+	}
+}
+
+func TestRendezvousRotation(t *testing.T) {
+	k := DeriveChannelKeys("#devs", "s")
+	before := time.Date(2025, 12, 10, 23, 59, 59, 0, time.UTC)
+	after := before.Add(2 * time.Second)
+
+	a, b := k.Rendezvous(before), k.Rendezvous(after)
+	if len(a) != 2 || len(b) != 2 {
+		t.Fatalf("want current and previous day: %v %v", a, b)
+	}
+	if a[0] != k.RendezvousDay(20432) || a[1] != k.RendezvousDay(20431) {
+		t.Fatalf("before midnight: %v", a)
+	}
+	// After midnight yesterday's current namespace is still looked up, so
+	// peers on both sides of the boundary meet.
+	if b[0] != k.RendezvousDay(20433) || b[1] != a[0] {
+		t.Fatalf("after midnight: %v (before: %v)", b, a)
+	}
+	// Deterministic: same keys and time, same namespaces.
+	if c := DeriveChannelKeys("#DEVS", "s").Rendezvous(before); c[0] != a[0] || c[1] != a[1] {
+		t.Fatal("not deterministic")
+	}
+	// Unlinkable across days and channels, and never equal to the topic.
+	seen := map[string]bool{}
+	for _, kk := range []ChannelKeys{k, DeriveChannelKeys("#devs", "t"), DeriveChannelKeys("#ops", "s"), DeriveChannelKeys("#devs", "")} {
+		for d := int64(20000); d < 20010; d++ {
+			ns := kk.RendezvousDay(d)
+			if !strings.HasPrefix(ns, "meshirc/v1/rdv/") || len(ns) != len("meshirc/v1/rdv/")+32 {
+				t.Fatalf("bad namespace %q", ns)
+			}
+			if seen[ns] || ns == "meshirc/v1/rdv/"+strings.TrimPrefix(kk.Topic, "meshirc/v1/") {
+				t.Fatalf("namespace collision %q", ns)
+			}
+			seen[ns] = true
+		}
 	}
 }

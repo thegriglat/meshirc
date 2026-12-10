@@ -299,7 +299,7 @@ func TestHistoryPrependDedupe(t *testing.T) {
 		t.Fatalf("initial history %d", countMsgs())
 	}
 	// re-delivering an already loaded message must not duplicate it
-	hist, _ := fb.History("#demo", 1, 0)
+	hist, _ := fb.History("#demo", 1, model.Cursor{})
 	send(m, eventMsg{chat.Event{Type: chat.EvMessage, Msg: &hist[0]}})
 	if countMsgs() != historyPage {
 		t.Fatal("duplicate live message added")
@@ -314,7 +314,7 @@ func TestHistoryPrependDedupe(t *testing.T) {
 		t.Fatalf("after scrollback: %d messages, want 450", countMsgs())
 	}
 	seen := map[string]bool{}
-	var prev time.Time
+	var prev model.Cursor
 	for _, it := range b.items {
 		if it.kind != itemMsg {
 			continue
@@ -323,10 +323,10 @@ func TestHistoryPrependDedupe(t *testing.T) {
 			t.Fatalf("duplicate %s", it.msg.ID)
 		}
 		seen[it.msg.ID] = true
-		if it.msg.TS.Before(prev) {
+		if it.msg.Cursor().Compare(prev) < 0 {
 			t.Fatal("items out of order")
 		}
-		prev = it.msg.TS
+		prev = it.msg.Cursor()
 	}
 	if b.scroll == 0 {
 		t.Fatal("expected to be scrolled up")
