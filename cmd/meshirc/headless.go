@@ -265,13 +265,18 @@ func (h *headless) exec(ctx context.Context, line string) error {
 		if err := needBuf(); err != nil {
 			return err
 		}
-		if err := c.Share(cctx, h.cur, cmd.Path); err != nil {
-			return err
+		for _, p := range cmd.Paths {
+			if err := c.Share(cctx, h.cur, p); err != nil {
+				return err
+			}
+			h.printf("OK sharing %s", escape(p))
 		}
-		h.printf("OK sharing %s", escape(cmd.Path))
 	case tui.CmdGet:
 		if err := needBuf(); err != nil {
 			return err
+		}
+		if cmd.CID == "" {
+			return fmt.Errorf("usage: /get <cid|prefix> [dir] (file numbers are a TUI feature)")
 		}
 		if err := c.Get(cctx, h.cur, cmd.CID, cmd.Dir); err != nil {
 			return err

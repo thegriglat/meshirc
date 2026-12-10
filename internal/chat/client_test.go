@@ -403,9 +403,12 @@ func TestFiles(t *testing.T) {
 	if !own.Mine || own.File.Name != "report final.bin" || own.File.Size != int64(len(data)) {
 		t.Fatalf("own file msg %+v %+v", own, own.File)
 	}
-	a.waitFor("shared", func(ev Event) bool {
+	shared := a.waitFor("shared", func(ev Event) bool {
 		return ev.Type == EvTransfer && strings.HasPrefix(ev.Text, "shared report final.bin")
 	})
+	if x := shared.Xfer; x == nil || !x.Upload || x.State != XferDone || x.CID != own.File.CID || x.Path != src {
+		t.Fatalf("upload state %+v", shared.Xfer)
+	}
 	m := b.waitFor("file message", isFile).Msg
 	if m.File.CID != own.File.CID {
 		t.Fatal("CID mismatch")
@@ -432,6 +435,10 @@ func TestFiles(t *testing.T) {
 	want := filepath.Join(dl, "report final (1).bin")
 	if !strings.Contains(ev.Text, want) {
 		t.Fatalf("transfer text %q, want path %s", ev.Text, want)
+	}
+	if x := ev.Xfer; x == nil || x.Upload || x.State != XferDone || x.CID != m.File.CID || x.Path != want ||
+		x.Done != int64(len(data)) || x.Percent() != 100 {
+		t.Fatalf("transfer state %+v", ev.Xfer)
 	}
 	got, err := os.ReadFile(want)
 	if err != nil || !bytes.Equal(got, data) {

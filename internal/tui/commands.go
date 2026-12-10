@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"unicode"
 )
@@ -25,8 +26,8 @@ const (
 	CmdMe                      // Text
 	CmdInvite                  // Target, Channel ("" = current buffer)
 	CmdLink                    // Channel ("" = current buffer)
-	CmdShare                   // Path (~ expanded)
-	CmdGet                     // CID, Dir (~ expanded, "" = default)
+	CmdShare                   // Paths (~ expanded, file:// decoded)
+	CmdGet                     // Num (file number) or CID (CID or prefix); neither = newest file; Dir (~ expanded, "" = default)
 	CmdWho                     // Channel ("" = current buffer)
 	CmdID                      // show own ID card
 	CmdPeers
@@ -34,6 +35,8 @@ const (
 	CmdQuit
 	CmdClear
 	CmdAccept // Channel ("" = newest pending invite, current buffer first)
+	CmdOpen   // Num (0 = newest file of the buffer)
+	CmdFiles  // list the files of the current buffer
 )
 
 // Command is the result of parsing one input line. Only the fields relevant
@@ -46,7 +49,8 @@ type Command struct {
 	Nick    string
 	Target  string
 	Text    string
-	Path    string
+	Paths   []string
+	Num     int
 	CID     string
 	Dir     string
 }
@@ -73,13 +77,16 @@ var helpLines = []string{
 	"  /id                     show your ID card (for others' /invite)",
 	"  /link [#chan]           show the channel invite link",
 	"  /accept [#chan]         accept the newest invite (or the one to #chan)",
-	"  /share path             share a file to the current channel",
-	"  /get <cid|prefix> [dir] download a shared file",
+	"  /share path...          share files to the current channel (Tab completes,",
+	"                          quote or \\-escape spaces); or drop files on the terminal",
+	"  /get [N|cid] [dir]      download file N of this buffer (default: the newest)",
+	"  /open [N]               open file N with its program (downloads it first)",
+	"  /files                  list the files of this buffer",
 	"  /who [#chan]  /peers  /clear  /help  /quit",
 	"keys: Ctrl+N/Ctrl+P or Alt+1..9 switch buffers, PgUp/PgDn scroll,",
-	"      Tab completes nicks, Up/Down input history, Ctrl+C quits",
-	"mouse: click a buffer to switch, click an invite to accept it, wheel scrolls;",
-	"       hold Shift while dragging to select and copy text",
+	"      Tab completes nicks and /share paths, Up/Down input history, Ctrl+C quits",
+	"mouse: click a buffer to switch, an invite to accept it, a file to download",
+	"       or open it; wheel scrolls; hold Shift while dragging to select text",
 }
 
 // ParseCommand parses one input line into a Command. Lines not starting with
@@ -182,22 +189,56 @@ func ParseCommand(line string) (Command, error) {
 		return c, nil
 
 	case "share":
-		p := strings.TrimSpace(rest)
-		if p == "" {
-			return Command{}, usage("/share path")
+		paths := shareArgs(rest)
+		if len(paths) == 0 {
+			return Command{}, usage("/share path...")
 		}
-		return Command{Kind: CmdShare, Path: expandHome(p)}, nil
+		return Command{Kind: CmdShare, Paths: paths}, nil
 
 	case "get":
-		cid, dir := nextToken(rest)
-		if cid == "" {
-			return Command{}, usage("/get <cid|prefix> [dir]")
+		// A number is a file number of the buffer: CIDs never consist of
+		// digits only (CIDv1 starts with a multibase letter, v0 with Qm).
+		ref, dir := nextToken(rest)
+		c := Command{Kind: CmdGet}
+		if ref != "" {
+			n, isNum, err := fileNum(ref)
+			if err != nil {
+				return Command{}, err
+			}
+			if isNum {
+				c.Num = n
+			} else {
+				c.CID = ref
+			}
 		}
-		dir = strings.TrimSpace(dir)
-		if dir != "" {
-			dir = expandHome(dir)
+		if dir = strings.TrimSpace(dir); dir != "" {
+			c.Dir = expandHome(dir)
 		}
-		return Command{Kind: CmdGet, CID: cid, Dir: dir}, nil
+		return c, nil
+
+	case "open":
+		c := Command{Kind: CmdOpen}
+		switch len(args) {
+		case 0:
+		case 1:
+			n, isNum, err := fileNum(args[0])
+			if err != nil {
+				return Command{}, err
+			}
+			if !isNum {
+				return Command{}, usage("/open [N]")
+			}
+			c.Num = n
+		default:
+			return Command{}, usage("/open [N]")
+		}
+		return c, nil
+
+	case "files":
+		if len(args) != 0 {
+			return Command{}, usage("/files")
+		}
+		return Command{Kind: CmdFiles}, nil
 
 	case "id":
 		if len(args) != 0 {
@@ -248,6 +289,20 @@ func NormalizeChannel(s string) (string, error) {
 		}
 	}
 	return s, nil
+}
+
+// fileNum parses a file number ("3", also "[3]" and "#3" as shown in the
+// timeline). isNum is false for anything that is not digits.
+func fileNum(s string) (n int, isNum bool, err error) {
+	s = strings.TrimPrefix(strings.TrimSuffix(strings.TrimPrefix(s, "["), "]"), "#")
+	if s == "" || strings.TrimFunc(s, func(r rune) bool { return r >= '0' && r <= '9' }) != "" {
+		return 0, false, nil
+	}
+	n, err = strconv.Atoi(s)
+	if err != nil || n <= 0 {
+		return 0, true, fmt.Errorf("no file number %s", s)
+	}
+	return n, true, nil
 }
 
 func usage(u string) error { return errors.New("usage: " + u) }

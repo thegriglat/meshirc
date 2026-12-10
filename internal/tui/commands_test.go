@@ -80,15 +80,33 @@ func TestParseCommand(t *testing.T) {
 		{"/link", Command{Kind: CmdLink}, ""},
 		{"/link #go", Command{Kind: CmdLink, Channel: "#go"}, ""},
 
-		{"/share ~/docs/my file.pdf", Command{Kind: CmdShare, Path: "/home/u/docs/my file.pdf"}, ""},
-		{"/share /tmp/x", Command{Kind: CmdShare, Path: "/tmp/x"}, ""},
-		{"/share ~", Command{Kind: CmdShare, Path: "/home/u"}, ""},
-		{"/share ~bob/x", Command{Kind: CmdShare, Path: "~bob/x"}, ""},
+		// paths that do not exist: shell-like words (existing ones are
+		// covered by TestShareArgs)
+		{"/share ~/docs/my file.pdf", Command{Kind: CmdShare, Paths: []string{"/home/u/docs/my", "file.pdf"}}, ""},
+		{`/share "~/docs/my file.pdf"`, Command{Kind: CmdShare, Paths: []string{"/home/u/docs/my file.pdf"}}, ""},
+		{`/share ~/my\ file.pdf 'b c'`, Command{Kind: CmdShare, Paths: []string{"/home/u/my file.pdf", "b c"}}, ""},
+		{"/share /tmp/x", Command{Kind: CmdShare, Paths: []string{"/tmp/x"}}, ""},
+		{"/share ~", Command{Kind: CmdShare, Paths: []string{"/home/u"}}, ""},
+		{"/share ~bob/x", Command{Kind: CmdShare, Paths: []string{"~bob/x"}}, ""},
 		{"/share", Command{}, "usage: /share"},
+		{"/share   ", Command{}, "usage: /share"},
 
 		{"/get bafybeiabc", Command{Kind: CmdGet, CID: "bafybeiabc"}, ""},
 		{"/get  bafy   ~/dl ", Command{Kind: CmdGet, CID: "bafy", Dir: "/home/u/dl"}, ""},
-		{"/get", Command{}, "usage: /get"},
+		{"/get", Command{Kind: CmdGet}, ""},
+		{"/get 3", Command{Kind: CmdGet, Num: 3}, ""},
+		{"/get [12]", Command{Kind: CmdGet, Num: 12}, ""},
+		{"/get 3 ~/dl", Command{Kind: CmdGet, Num: 3, Dir: "/home/u/dl"}, ""},
+		{"/get 0", Command{}, "no file number 0"},
+		{"/get 99999999999999999999", Command{}, "no file number"},
+		{"/get QmYwAPJzv5", Command{Kind: CmdGet, CID: "QmYwAPJzv5"}, ""},
+
+		{"/open", Command{Kind: CmdOpen}, ""},
+		{"/open 2", Command{Kind: CmdOpen, Num: 2}, ""},
+		{"/open bafy", Command{}, "usage: /open"},
+		{"/open 1 2", Command{}, "usage: /open"},
+		{"/files", Command{Kind: CmdFiles}, ""},
+		{"/files x", Command{}, "usage: /files"},
 
 		{"/who", Command{Kind: CmdWho}, ""},
 		{"/who go", Command{Kind: CmdWho, Channel: "#go"}, ""},

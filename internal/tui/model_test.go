@@ -21,6 +21,8 @@ import (
 func newTestModel(t *testing.T) (*Model, *FakeBackend) {
 	t.Helper()
 	fb := NewFakeBackend("me")
+	fb.DownloadDir = t.TempDir()
+	fb.XferStep = 5 * time.Millisecond
 	t.Cleanup(func() { _ = fb.Close() })
 	m := newModel(fb, false)
 	send(m, tea.WindowSizeMsg{Width: 100, Height: 30})
@@ -494,14 +496,14 @@ func TestCommandsAgainstFake(t *testing.T) {
 	}
 	enter(m, "/share "+p)
 	pump(m, fb)
-	txt := bufText(m, m.current())
-	if !strings.Contains(txt, "[file] notes.txt (5 B) cid:bafybei") {
+	txt := fileLine(m.current().files[0])
+	if txt != "[1] notes.txt  5 B  shared from "+p+" - click or /open 1" {
 		t.Fatalf("file line:\n%s", txt)
 	}
-	cid := m.current().items[len(m.current().items)-1].msg.File.CID
+	cid := m.current().files[0].ref.CID
 	enter(m, "/get "+cid[:16])
 	deadline := time.Now().Add(3 * time.Second)
-	for !strings.Contains(bufText(m, m.current()), "saved ~/Downloads/notes.txt") {
+	for !strings.Contains(bufText(m, m.current()), "saved "+filepath.Join(fb.DownloadDir, "notes.txt")) {
 		if time.Now().After(deadline) {
 			t.Fatalf("no transfer completion:\n%s", bufText(m, m.current()))
 		}

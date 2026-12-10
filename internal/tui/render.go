@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"fmt"
 	"net/url"
 	"strings"
 
@@ -54,7 +53,7 @@ func (it *item) render(w int, ownNick string) []string {
 	if w < 1 {
 		w = 1
 	}
-	if it.cache != nil && it.cacheW == w && it.cacheNick == ownNick {
+	if it.cache != nil && it.cacheW == w && it.cacheNick == ownNick && (it.file == nil || it.cacheVer == it.file.ver) {
 		return it.cache
 	}
 	if it.kind == itemLink {
@@ -84,7 +83,7 @@ func (it *item) render(w int, ownNick string) []string {
 			col, colW = nickCell(m.Nick, m.Author, m.Mine, maxNick)
 			switch m.Kind {
 			case model.KindFile:
-				body, bodyStyle = fileLine(m.File), styleFile
+				body, bodyStyle = fileBody(it.file, m.File)
 			case model.KindInvite:
 				body, bodyStyle = inviteBody(m, it.accepted)
 			case model.KindSystem:
@@ -134,6 +133,9 @@ func (it *item) render(w int, ownNick string) []string {
 		}
 	}
 	it.cache, it.cacheW, it.cacheNick = lines, w, ownNick
+	if it.file != nil {
+		it.cacheVer = it.file.ver
+	}
 	return lines
 }
 
@@ -160,19 +162,22 @@ func renderLink(link string, w int) []string {
 	return lines
 }
 
-func fileLine(f *model.FileRef) string {
-	if f == nil {
-		return "[file] (missing reference)"
+// fileBody is the body of a file message: the numbered line of its entry,
+// styled by state.
+func fileBody(e *fileEntry, f *model.FileRef) (string, lipgloss.Style) {
+	if e == nil || f == nil {
+		return "[file] (missing reference)", styleErr
 	}
-	cid := sanitize(f.CID)
-	short, get := cid, cid
-	if len(short) > 10 {
-		short = short[:10]
+	st := styleFile
+	switch e.state {
+	case fileRemote:
+		st = styleFile.Bold(true)
+	case fileFailed:
+		st = styleErr
+	case fileDownloading:
+		st = styleHighlight
 	}
-	if len(get) > 16 {
-		get = get[:16]
-	}
-	return fmt.Sprintf("[file] %s (%s) cid:%s  - /get %s", sanitize(f.Name), humanSize(f.Size), short, get)
+	return fileLine(e), st
 }
 
 // inviteChannel extracts the channel of an invite link. Links that do not
