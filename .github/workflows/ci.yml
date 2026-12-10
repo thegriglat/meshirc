@@ -26,6 +26,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # git describe for the version
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -33,12 +35,9 @@ jobs:
         env:
           CGO_ENABLED: "0"
         run: |
-          mkdir -p dist
-          for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
-            os=${t%/*}; arch=${t#*/}; ext=""; [ "$os" = windows ] && ext=.exe
-            GOOS=$os GOARCH=$arch go build -trimpath -ldflags "-s -w" \
-              -o dist/meshirc-$os-$arch$ext ./cmd/meshirc
-          done
+          make release
+          cd dist && sha256sum meshirc-* > SHA256SUMS
       - uses: softprops/action-gh-release@v2
         with:
           files: dist/*
+          generate_release_notes: true
