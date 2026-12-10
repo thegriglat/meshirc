@@ -33,6 +33,7 @@ meshirc --nick greg
 ```
 /join #chan [secret] | /join <ссылка>   /create #chan   /part   /link   /invite   /id
 /nick name   /msg nick text   /me text   /share путь   /get <cid>   /who   /peers   /help   /quit
+/delete [n]  (удалить своё сообщение)   /rekey [#chan] [ник…]  (новый ключ канала без перечисленных)
 ```
 
 Клавиши: Ctrl+N / Ctrl+P — буферы, Alt+1..9 — переход, PgUp/PgDn — прокрутка, Tab — ник.
