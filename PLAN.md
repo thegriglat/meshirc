@@ -90,11 +90,22 @@ Payload по `/meshirc/dm/1.0.0` = JSON `model.Body` (kind text/action/invite).
 ```
 /join #chan [secret] | /join meshirc://...   /create #chan     /part [#chan]
 /nick name   /msg nick text   /me text   /invite nick [#chan]  /link [#chan]
-/share path  /get <cid|префикс> [dir]    /who   /peers   /id   /help   /quit
+/share путь...   /get [N|cid|префикс] [dir]   /open [N]   /files
+/who   /peers   /id   /accept [#chan]   /help   /quit
 ```
 
 Клавиши: Ctrl+N/Ctrl+P или Alt+1..9 — буферы, PgUp/PgDn — прокрутка
-(PgUp в начале подгружает старую историю через `History(before)`), Tab — дополнение ника.
+(PgUp в начале подгружает старую историю через `History(before)`), Tab — дополнение ника
+и путей в `/share`.
+
+Файлы в буфере нумеруются по порядку появления в сессии (`[3] report.pdf  2.1 MiB`);
+номера не сдвигаются при догрузке старой истории (старые файлы получают следующие номера).
+Состояние файла (не скачан / NN% / сохранён / ошибка) показывается в его строке — по
+структурированным `Event.Xfer` (`chat.Transfer`). Клик по строке файла скачивает его,
+по скачанному — открывает системной программой (`open` / `xdg-open` / `rundll32`).
+Ввод или вставка (в т.ч. drag-and-drop в терминал), целиком состоящие из путей к
+существующим файлам, не отправляются текстом, а спрашивают подтверждение
+«share x (size) to #chan? Enter - yes, Esc - no».
 
 ## Фазы
 

@@ -65,6 +65,7 @@ type completion struct {
 	cands  []string
 	idx    int
 	atBOL  bool
+	path   bool   // /share path completion: cands are whole quoted words, no separator
 	last   string // input value after the last completion
 }
 
@@ -93,6 +94,8 @@ type Model struct {
 	listen        bool            // arm the event listener (false in tests)
 	pendingSwitch map[string]bool // channels the user asked to join
 	pendingLink   bool            // /join <link> in flight: focus next EvJoined
+	ask           *shareAsk       // dropped files waiting for Enter/Esc
+	declined      string          // the line whose share was declined: Enter sends it as text
 	quitting      bool
 }
 
@@ -358,6 +361,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case acceptedMsg:
 		return m, m.applyAccepted(msg)
 
+	case xferFailedMsg:
+		m.applyXferFailed(msg)
+		return m, nil
+
 	case tea.KeyMsg:
 		return m.handleKey(msg)
 
@@ -479,9 +486,12 @@ func (m *Model) handleEvent(ev chat.Event) tea.Cmd {
 	case chat.EvNotice:
 		m.addLine(ev.Buffer, itemNotice, ev.Text)
 	case chat.EvError:
+		if ev.Xfer != nil {
+			return m.handleTransfer(ev)
+		}
 		m.addLine(ev.Buffer, itemError, ev.Text)
 	case chat.EvTransfer:
-		m.addLine(ev.Buffer, itemTransfer, ev.Text)
+		return m.handleTransfer(ev)
 	case chat.EvPeers:
 		m.peers[ev.Buffer] = ev.Count
 	case chat.EvNick:
@@ -503,6 +513,26 @@ func (m *Model) handleEvent(ev chat.Event) tea.Cmd {
 func (m *Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if k.Type != tea.KeyTab {
 		m.comp.active = false
+	}
+	if m.ask != nil {
+		switch k.Type {
+		case tea.KeyCtrlC:
+			return m, m.quit()
+		case tea.KeyEnter:
+			return m, m.answerShare(true)
+		case tea.KeyEsc:
+			return m, m.answerShare(false)
+		}
+		return m, nil // anything else would be a surprise answer
+	}
+	// Drag-and-drop with bracketed paste: a paste into the empty input that
+	// is all paths of existing files asks right away.
+	if k.Paste && strings.TrimSpace(m.input.Value()) == "" {
+		text := string(k.Runes)
+		if paths := droppedFiles(text); paths != nil {
+			m.askShare(strings.TrimSpace(text), paths)
+			return m, nil
+		}
 	}
 	switch k.Type {
 	case tea.KeyCtrlC:
@@ -652,6 +682,9 @@ func (m *Model) complete() {
 	}
 	val := []rune(m.input.Value())
 	pos := min(m.input.Position(), len(val))
+	if m.completePath(val, pos) {
+		return
+	}
 	start := pos
 	for start > 0 && val[start-1] != ' ' {
 		start--
@@ -694,6 +727,13 @@ func (m *Model) complete() {
 func (m *Model) applyCompletion() {
 	c := m.comp
 	word := c.cands[c.idx]
+	if c.path {
+		ins := string(c.head) + word
+		m.input.SetValue(ins + string(c.tail))
+		m.input.SetCursor(len([]rune(ins)))
+		m.comp.last = m.input.Value()
+		return
+	}
 	sep := " "
 	if c.atBOL {
 		sep = ": "
@@ -723,6 +763,18 @@ func (m *Model) submit() tea.Cmd {
 	}
 	m.histIdx, m.draft = len(m.hist), ""
 	cmd, err := ParseCommand(line)
+	// A line that is all paths of existing files (typed, or dropped on a
+	// terminal without bracketed paste) is not sent before a yes: unknown
+	// "/commands" (absolute paths) and plain text are checked; "//..." is
+	// the explicit way to send text starting with a slash.
+	maybePath := (err != nil || cmd.Kind == CmdText) && !strings.HasPrefix(line, "//")
+	if maybePath && line != m.declined {
+		if paths := droppedFiles(line); paths != nil {
+			m.askShare(line, paths)
+			return nil
+		}
+	}
+	m.declined = ""
 	if err != nil {
 		m.addLine(m.current().name, itemError, err.Error())
 		return nil
@@ -870,18 +922,32 @@ func (m *Model) execute(c Command) tea.Cmd {
 		if !cur.isChannel() {
 			return fail(errors.New("/share works in a channel buffer"))
 		}
-		m.addLine(here, itemNotice, "sharing "+c.Path+" …")
-		return m.do(here, func(ctx context.Context) (tea.Msg, error) {
-			return nil, b.Share(ctx, here, c.Path)
-		})
+		return m.share(here, c.Paths)
 
 	case CmdGet:
 		if cur.isStatus() {
 			return fail(errors.New("/get works in the buffer where the file was shared"))
 		}
+		if c.CID == "" {
+			return m.getFile(cur, c.Num, c.Dir)
+		}
+		if e := cur.fileByPrefix(c.CID); e != nil {
+			return m.download(cur, e, c.Dir, false)
+		}
 		return m.do(here, func(ctx context.Context) (tea.Msg, error) {
 			return nil, b.Get(ctx, here, c.CID, c.Dir)
 		})
+
+	case CmdOpen:
+		e, err := cur.fileByNum(c.Num)
+		if err != nil {
+			return fail(err)
+		}
+		return m.openEntry(cur, e)
+
+	case CmdFiles:
+		m.listFiles(cur)
+		return nil
 
 	case CmdWho:
 		ch, err := m.targetChannel(c.Channel)

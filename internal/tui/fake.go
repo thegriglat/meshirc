@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math/big"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -44,6 +45,18 @@ type FakeBackend struct {
 	Calls []string
 	// Closed is set by Close.
 	Closed bool
+
+	// DownloadDir is where Get saves files when dir is "" (default: a
+	// meshirc-demo directory in the system temp dir). Set before use.
+	DownloadDir string
+	// XferStep is the delay between fake download progress events
+	// (default 150ms). Set before use.
+	XferStep time.Duration
+	// GetErr, if set, makes downloads fail after the first progress
+	// event (as a network failure would). Set before use.
+	GetErr error
+
+	xferID uint64
 }
 
 // NewFakeBackend returns a fake with the given own nick. Peers alice and bob
@@ -317,8 +330,16 @@ func (f *FakeBackend) Share(ctx context.Context, buffer, path string) error {
 	f.record("Share %s %s", buffer, path)
 	m := f.store(model.Message{Buffer: buffer, Author: FakeSelfID, Nick: f.nick, Kind: model.KindFile,
 		File: &model.FileRef{CID: fakeCID(), Name: st.Name(), Size: st.Size()}, Mine: true})
+	f.xferID++
+	x := chat.Transfer{ID: f.xferID, Upload: true, CID: m.File.CID, Name: st.Name(), State: chat.XferDone,
+		Done: st.Size(), Total: st.Size(), Path: path}
+	if abs, err := filepath.Abs(path); err == nil {
+		x.Path = abs
+	}
 	f.mu.Unlock()
 	f.emit(chat.Event{Type: chat.EvMessage, Buffer: buffer, Msg: &m})
+	f.emit(chat.Event{Type: chat.EvTransfer, Buffer: buffer, Xfer: &x,
+		Text: fmt.Sprintf("shared %s (%s) %s", x.Name, humanSize(x.Total), x.CID)})
 	return nil
 }
 
@@ -328,8 +349,8 @@ func fakeCID() string {
 	return "bafybei" + hex.EncodeToString(b[:])
 }
 
-// Get implements chat.Backend: finds the file by CID prefix and reports fake
-// progress via EvTransfer.
+// Get implements chat.Backend: finds the file by CID prefix, reports fake
+// progress via EvTransfer and writes a zero-filled file of the right size.
 func (f *FakeBackend) Get(ctx context.Context, buffer, cidOrPrefix, dir string) error {
 	f.mu.Lock()
 	f.record("Get %s %s %s", buffer, cidOrPrefix, dir)
@@ -346,22 +367,83 @@ func (f *FakeBackend) Get(ctx context.Context, buffer, cidOrPrefix, dir string) 
 	if len(found) > 1 && found[0].File.CID != found[len(found)-1].File.CID {
 		return fmt.Errorf("ambiguous prefix %q", cidOrPrefix)
 	}
-	file := found[len(found)-1].File
+	file := *found[len(found)-1].File
+	f.mu.Lock()
 	if dir == "" {
-		dir = "~/Downloads"
+		dir = f.DownloadDir
 	}
+	if dir == "" {
+		dir = filepath.Join(os.TempDir(), "meshirc-demo")
+	}
+	step := f.XferStep
+	if step <= 0 {
+		step = 150 * time.Millisecond
+	}
+	f.xferID++
+	x := chat.Transfer{ID: f.xferID, CID: file.CID, Name: file.Name, Total: file.Size}
+	getErr := f.GetErr
+	f.mu.Unlock()
 	go func() {
-		for _, p := range []int{25, 50, 75} {
-			select {
-			case <-time.After(150 * time.Millisecond):
-			case <-f.closed:
+		for i, p := range []int{0, 25, 50, 75} {
+			if i > 0 {
+				select {
+				case <-time.After(step):
+				case <-f.closed:
+					return
+				}
+			}
+			x.Done = file.Size * int64(p) / 100
+			if getErr != nil && p > 0 {
+				x.State, x.Err = chat.XferFailed, getErr.Error()
+				f.emit(chat.Event{Type: chat.EvError, Buffer: buffer, Xfer: &x,
+					Text: fmt.Sprintf("download of %s failed: %v", file.Name, getErr)})
 				return
 			}
-			f.emit(chat.Event{Type: chat.EvTransfer, Buffer: buffer, Text: fmt.Sprintf("%s: %d%%", file.Name, p)})
+			xx := x
+			f.emit(chat.Event{Type: chat.EvTransfer, Buffer: buffer, Xfer: &xx,
+				Text: fmt.Sprintf("downloading %s: %d%%", file.Name, p)})
 		}
-		f.emit(chat.Event{Type: chat.EvTransfer, Buffer: buffer, Text: fmt.Sprintf("saved %s/%s (%s)", dir, file.Name, humanSize(file.Size))})
+		path, err := fakeSave(dir, file)
+		if err != nil {
+			x.State, x.Err = chat.XferFailed, err.Error()
+			f.emit(chat.Event{Type: chat.EvError, Buffer: buffer, Xfer: &x,
+				Text: fmt.Sprintf("download of %s failed: %v", file.Name, err)})
+			return
+		}
+		x.State, x.Done, x.Path = chat.XferDone, file.Size, path
+		f.emit(chat.Event{Type: chat.EvTransfer, Buffer: buffer, Xfer: &x,
+			Text: fmt.Sprintf("saved %s (%s)", path, humanSize(file.Size))})
 	}()
 	return nil
+}
+
+// fakeSave creates dir/name ("name (1).ext", ... if taken) as a
+// zero-filled sparse file of the file's size.
+func fakeSave(dir string, ref model.FileRef) (string, error) {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	name := filepath.Base(filepath.Clean("/" + ref.Name))
+	ext := filepath.Ext(name)
+	for i := 0; i < 1000; i++ {
+		p := filepath.Join(dir, name)
+		if i > 0 {
+			p = filepath.Join(dir, fmt.Sprintf("%s (%d)%s", strings.TrimSuffix(name, ext), i, ext))
+		}
+		out, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		if errors.Is(err, os.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		err = out.Truncate(ref.Size)
+		if cerr := out.Close(); err == nil {
+			err = cerr
+		}
+		return p, err
+	}
+	return "", errors.New("too many files with the same name")
 }
 
 // History implements chat.Backend.

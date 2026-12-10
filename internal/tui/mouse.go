@@ -10,6 +10,7 @@ const (
 )
 
 // handleMouse: a left click on a sidebar row focuses that buffer, a click on
+// a file downloads it (opens it once it is on disk), a click on
 // a pending invite accepts it (on an accepted one, focuses its channel); the
 // wheel scrolls the sidebar when the pointer is over it, the timeline
 // anywhere else. Hit-testing uses the same layout as View.
@@ -48,6 +49,9 @@ func (m *Model) handleMouse(ev tea.MouseMsg) tea.Cmd {
 					return nil
 				}
 				return m.acceptInvite(it)
+			}
+			if it != nil && it.file != nil {
+				return m.clickFile(m.current(), it.file)
 			}
 		}
 	}

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -52,9 +53,13 @@ func (c *Client) Share(ctx context.Context, buffer, path string) error {
 		return fmt.Errorf("%s is not a regular file", path)
 	}
 	name := filepath.Base(path)
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		abs = path
+	}
 	if !c.bg.Go(func() {
 		defer f.Close()
-		c.shareFile(ch, f, name, fi.Size())
+		c.shareFile(ch, f, abs, name, fi.Size())
 	}) {
 		f.Close()
 		return ErrClosed
@@ -62,18 +67,22 @@ func (c *Client) Share(ctx context.Context, buffer, path string) error {
 	return nil
 }
 
-func (c *Client) shareFile(ch *channel, f io.Reader, name string, size int64) {
-	c.emit(Event{Type: EvTransfer, Buffer: ch.name, Text: fmt.Sprintf("sharing %s (%s)…", name, humanSize(size))})
-	pr := c.newProgress(ch.name, name, "uploading", f, size)
+func (c *Client) shareFile(ch *channel, f io.Reader, path, name string, size int64) {
+	x := Transfer{ID: xferSeq.Add(1), Upload: true, Name: name, Total: size}
+	fail := func(err error) {
+		c.xferFailed(ch.name, x, fmt.Sprintf("share %s: %v", name, err), err)
+	}
+	c.emitXfer(ch.name, x, fmt.Sprintf("sharing %s (%s)…", name, humanSize(size)))
+	pr := c.newProgress(ch.name, x, "uploading", f)
 	enc, err := crypto.NewEncryptReader(ch.keys.FileKey, pr)
 	if err != nil {
-		c.errorf(ch.name, "share %s: %v", name, err)
+		fail(err)
 		return
 	}
 	root, err := c.n.AddFile(ch.ctx, enc)
 	if err != nil {
 		if ch.ctx.Err() == nil {
-			c.errorf(ch.name, "share %s: %v", name, err)
+			fail(err)
 		}
 		return
 	}
@@ -81,10 +90,25 @@ func (c *Client) shareFile(ch *channel, f io.Reader, name string, size int64) {
 	b := c.body(model.KindFile, "")
 	b.File = ref
 	if err := ch.send(ch.ctx, b); err != nil {
-		c.errorf(ch.name, "share %s: %v", name, err)
+		fail(err)
 		return
 	}
-	c.emit(Event{Type: EvTransfer, Buffer: ch.name, Text: fmt.Sprintf("shared %s (%s) %s", name, humanSize(size), ref.CID)})
+	x.CID, x.State, x.Done, x.Path = ref.CID, XferDone, size, path
+	c.emitXfer(ch.name, x, fmt.Sprintf("shared %s (%s) %s", name, humanSize(size), ref.CID))
+}
+
+// xferSeq numbers transfers (Transfer.ID).
+var xferSeq atomic.Uint64
+
+func (c *Client) emitXfer(buffer string, x Transfer, text string) {
+	c.emit(Event{Type: EvTransfer, Buffer: buffer, Text: text, Xfer: &x})
+}
+
+// xferFailed reports a failed transfer as EvError (the line headless and
+// plain UIs show) carrying the structured state.
+func (c *Client) xferFailed(buffer string, x Transfer, text string, err error) {
+	x.State, x.Err = XferFailed, err.Error()
+	c.emit(Event{Type: EvError, Buffer: buffer, Text: text, Xfer: &x})
 }
 
 // Get implements Backend.
@@ -126,16 +150,17 @@ func (c *Client) Get(ctx context.Context, buffer, cidOrPrefix, dir string) error
 
 func (c *Client) download(ch *channel, ref model.FileRef, root cid.Cid, dir string) {
 	name := sanitizeFileName(ref.Name)
+	x := Transfer{ID: xferSeq.Add(1), CID: ref.CID, Name: name, Total: ref.Size}
 	fail := func(err error) {
 		if ch.ctx.Err() == nil {
-			c.errorf(ch.name, "download of %s failed: %v", name, err)
+			c.xferFailed(ch.name, x, fmt.Sprintf("download of %s failed: %v", name, err), err)
 		}
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		fail(err)
 		return
 	}
-	c.emit(Event{Type: EvTransfer, Buffer: ch.name, Text: fmt.Sprintf("downloading %s (%s)…", name, humanSize(ref.Size))})
+	c.emitXfer(ch.name, x, fmt.Sprintf("downloading %s (%s)…", name, humanSize(ref.Size)))
 
 	ctx, cancel := context.WithCancelCause(ch.ctx)
 	defer cancel(nil)
@@ -161,7 +186,7 @@ func (c *Client) download(ch *channel, ref model.FileRef, root cid.Cid, dir stri
 	}
 	tmpName := tmp.Name()
 	defer os.Remove(tmpName) // no-op once linked/renamed away
-	pr := c.newProgress(ch.name, name, "downloading", dec, ref.Size)
+	pr := c.newProgress(ch.name, x, "downloading", dec)
 	n, err := io.Copy(tmp, pr)
 	if cerr := tmp.Close(); err == nil {
 		err = cerr
@@ -178,7 +203,8 @@ func (c *Client) download(ch *channel, ref model.FileRef, root cid.Cid, dir stri
 		fail(err)
 		return
 	}
-	c.emit(Event{Type: EvTransfer, Buffer: ch.name, Text: fmt.Sprintf("saved %s (%s)", final, humanSize(n))})
+	x.State, x.Done, x.Path = XferDone, n, final
+	c.emitXfer(ch.name, x, fmt.Sprintf("saved %s (%s)", final, humanSize(n)))
 }
 
 // placeFile moves tmp to dir/name without overwriting anything: on a
@@ -299,33 +325,27 @@ func (c *Client) autoFetch(ch *channel, ref model.FileRef) {
 
 // --- progress ---
 
-// progress wraps a reader and emits throttled EvTransfer progress lines.
+// progress wraps a reader and emits throttled EvTransfer progress events.
 type progress struct {
 	c      *Client
 	buffer string
-	name   string
+	x      Transfer
 	verb   string
 	r      io.Reader
-	total  int64
-	done   int64
 	last   time.Time
 }
 
-func (c *Client) newProgress(buffer, name, verb string, r io.Reader, total int64) *progress {
-	return &progress{c: c, buffer: buffer, name: name, verb: verb, r: r, total: total, last: time.Now()}
+func (c *Client) newProgress(buffer string, x Transfer, verb string, r io.Reader) *progress {
+	return &progress{c: c, buffer: buffer, x: x, verb: verb, r: r, last: time.Now()}
 }
 
 func (p *progress) Read(b []byte) (int, error) {
 	n, err := p.r.Read(b)
-	p.done += int64(n)
+	p.x.Done += int64(n)
 	if now := time.Now(); now.Sub(p.last) >= progressEvery && err == nil {
 		p.last = now
-		pct := 100
-		if p.total > 0 {
-			pct = int(p.done * 100 / p.total)
-		}
-		p.c.emit(Event{Type: EvTransfer, Buffer: p.buffer,
-			Text: fmt.Sprintf("%s %s: %d%% (%s/%s)", p.verb, p.name, pct, humanSize(p.done), humanSize(p.total))})
+		p.c.emitXfer(p.buffer, p.x, fmt.Sprintf("%s %s: %d%% (%s/%s)",
+			p.verb, p.x.Name, p.x.Percent(), humanSize(p.x.Done), humanSize(p.x.Total)))
 	}
 	return n, err
 }

@@ -31,11 +31,13 @@ type item struct {
 	msg       *model.Message // itemMsg only
 	text      string         // non-message items
 	highlight bool
-	accepted  bool // KindInvite: already accepted with /accept or a click
+	accepted  bool       // KindInvite: already accepted with /accept or a click
+	file      *fileEntry // KindFile: the numbered file (shared by its messages)
 
 	// render cache
 	cacheW    int
 	cacheNick string
+	cacheVer  int // file.ver the cache was rendered for
 	cache     []string
 }
 
@@ -50,6 +52,11 @@ type buffer struct {
 
 	public bool // channel without a secret (sidebar shows "pub")
 
+	files      []*fileEntry          // files[i].num == i+1
+	fileByCID  map[string]*fileEntry //
+	sharedFrom map[string]string     // CID -> local path of an own upload whose message is not shown yet
+	xferLines  map[uint64]*item      // transfer ID -> its line, while it is in progress
+
 	unread    int
 	activity  bool // non-message lines arrived while not visible
 	highlight bool
@@ -60,7 +67,8 @@ type buffer struct {
 }
 
 func newBuffer(name, title string) *buffer {
-	return &buffer{name: name, title: title, ids: map[string]bool{}, nicks: map[string]bool{}}
+	return &buffer{name: name, title: title, ids: map[string]bool{}, nicks: map[string]bool{},
+		fileByCID: map[string]*fileEntry{}, sharedFrom: map[string]string{}, xferLines: map[uint64]*item{}}
 }
 
 func (b *buffer) isStatus() bool  { return b.name == "" }
@@ -128,6 +136,9 @@ func (b *buffer) addMessage(m model.Message, ownNick string) *item {
 	mm := m
 	it := &item{kind: itemMsg, ts: m.TS, msg: &mm}
 	it.highlight = !m.Mine && mentions(m.Text, ownNick)
+	if mm.Kind == model.KindFile && mm.File != nil && mm.File.CID != "" {
+		it.file = b.registerFile(&mm)
+	}
 	if m.Nick != "" && !m.Mine {
 		b.nicks[sanitize(m.Nick)] = true
 	}

@@ -32,10 +32,16 @@ meshirc --nick greg
 
 ```
 /join #chan [secret] | /join <ссылка>   /create #chan   /part   /link   /invite   /id
-/nick name   /msg nick text   /me text   /share путь   /get <cid>   /who   /peers   /help   /quit
+/nick name   /msg nick text   /me text   /who   /peers   /help   /quit
+/share путь...   /get [N]   /open [N]   /files
 ```
 
-Клавиши: Ctrl+N / Ctrl+P — буферы, Alt+1..9 — переход, PgUp/PgDn — прокрутка, Tab — ник.
+Клавиши: Ctrl+N / Ctrl+P — буферы, Alt+1..9 — переход, PgUp/PgDn — прокрутка, Tab — ник
+(в `/share` — путь).
+
+Файлы: перетащите файл в окно терминала (или `/share путь`) — meshirc спросит, отправить ли его
+в текущий канал. Присланные файлы пронумерованы: щелчок по строке файла или `/get N` скачивает,
+повторный щелчок или `/open N` открывает; `/files` — список файлов буфера.
 
 ## Ограничения
 

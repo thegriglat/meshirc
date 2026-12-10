@@ -23,8 +23,12 @@ func (m *Model) View() string {
 	if l.statusY >= 0 {
 		rows = append(rows, m.statusBar())
 	}
-	m.input.Placeholder = m.placeholder()
-	rows = append(rows, fit(m.input.View(), l.w))
+	if m.ask != nil {
+		rows = append(rows, fit(styleHighlight.Render(truncate(m.ask.prompt, l.w)), l.w))
+	} else {
+		m.input.Placeholder = m.placeholder()
+		rows = append(rows, fit(m.input.View(), l.w))
+	}
 	return strings.Join(rows, "\n")
 }
 

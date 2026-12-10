@@ -18,8 +18,42 @@ const (
 	EvDMOpened                  // Buffer ("@peer") + Text (nick): DM buffer should exist
 	EvPeers                     // Buffer + Count: topic peers changed; Buffer "" = total connected
 	EvNick                      // Text: own nick changed
-	EvTransfer                  // Buffer + Text: file transfer progress / completion line
+	EvTransfer                  // Buffer + Text (+ Xfer): file transfer start / progress / completion line
 )
+
+// TransferState is the phase of a file transfer reported in Event.Xfer.
+type TransferState int
+
+const (
+	XferActive TransferState = iota // started or in progress: Done of Total bytes
+	XferDone                        // finished: CID and Path are set
+	XferFailed                      // failed: Err is set (comes with EvError)
+)
+
+// Transfer describes a file transfer for UIs that show it in place rather
+// than as text lines. It rides on EvTransfer (XferActive, XferDone) and on
+// the EvError of a failed transfer (XferFailed); Event.Text keeps the
+// human-readable line for both.
+type Transfer struct {
+	ID     uint64 // unique per transfer within a Client: all events of one transfer share it
+	Upload bool   // true: Share; false: Get
+	CID    string // root CID of the file; for an upload set only once XferDone
+	Name   string // file name (sanitized for downloads)
+	State  TransferState
+	Done   int64  // bytes transferred so far
+	Total  int64  // expected plaintext size (FileRef.Size)
+	Path   string // XferDone: where the download was saved / the shared local file
+	Err    string // XferFailed: the reason
+}
+
+// Percent is Done/Total in whole percent, clamped to 0..100 (100 for an
+// empty file).
+func (t Transfer) Percent() int {
+	if t.Total <= 0 {
+		return 100
+	}
+	return int(min(max(t.Done*100/t.Total, 0), 100))
+}
 
 // Event is pushed from the backend to the UI.
 type Event struct {
@@ -28,6 +62,7 @@ type Event struct {
 	Text   string
 	Count  int
 	Msg    *model.Message
+	Xfer   *Transfer // EvTransfer, and EvError of a failed transfer; nil otherwise
 }
 
 // Backend is everything the UI needs. Implemented by *Client; the TUI
@@ -77,10 +112,14 @@ type Backend interface {
 	// Msg sends a DM to a nick or peer ID; returns the DM buffer name.
 	Msg(ctx context.Context, target, text string) (buffer string, err error)
 
-	// Share encrypts and publishes a local file to a channel.
+	// Share encrypts and publishes a local file to a channel. Progress and
+	// result come as EvTransfer (Xfer.Upload; XferDone carries the CID and
+	// the local Path), failure as EvError with Xfer.
 	Share(ctx context.Context, buffer, path string) error
 	// Get downloads a shared file (CID or unique CID prefix from buffer) into
-	// dir ("" = default download dir). Progress/result come as EvTransfer.
+	// dir ("" = default download dir). Progress/result come as EvTransfer
+	// with Xfer (CID, percent, final Path); failure after Get returned as
+	// EvError with Xfer.State == XferFailed.
 	Get(ctx context.Context, buffer, cidOrPrefix, dir string) error
 
 	// History returns cached messages of a buffer, oldest→newest in

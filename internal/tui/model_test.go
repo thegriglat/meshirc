@@ -21,6 +21,8 @@ import (
 func newTestModel(t *testing.T) (*Model, *FakeBackend) {
 	t.Helper()
 	fb := NewFakeBackend("me")
+	fb.DownloadDir = t.TempDir()
+	fb.XferStep = 5 * time.Millisecond
 	t.Cleanup(func() { _ = fb.Close() })
 	m := newModel(fb, false)
 	send(m, tea.WindowSizeMsg{Width: 100, Height: 30})
@@ -494,14 +496,14 @@ func TestCommandsAgainstFake(t *testing.T) {
 	}
 	enter(m, "/share "+p)
 	pump(m, fb)
-	txt := bufText(m, m.current())
-	if !strings.Contains(txt, "[file] notes.txt (5 B) cid:bafybei") {
+	txt := fileLine(m.current().files[0])
+	if txt != "[1] notes.txt  5 B  shared from "+p+" - click or /open 1" {
 		t.Fatalf("file line:\n%s", txt)
 	}
-	cid := m.current().items[len(m.current().items)-1].msg.File.CID
+	cid := m.current().files[0].ref.CID
 	enter(m, "/get "+cid[:16])
 	deadline := time.Now().Add(3 * time.Second)
-	for !strings.Contains(bufText(m, m.current()), "saved ~/Downloads/notes.txt") {
+	for !strings.Contains(flatText(bufText(m, m.current())), "saved "+filepath.Join(fb.DownloadDir, "notes.txt")) {
 		if time.Now().After(deadline) {
 			t.Fatalf("no transfer completion:\n%s", bufText(m, m.current()))
 		}
@@ -619,7 +621,7 @@ func TestInviteAddressedLinkShownInFull(t *testing.T) {
 		t.Fatalf("target mangled: %q", lb.target)
 	}
 	txt := bufText(m, m.current())
-	if !strings.Contains(strings.Join(strings.Fields(strings.ReplaceAll(txt, "│", "")), " "), "only they can open it") {
+	if !strings.Contains(flatText(txt), "only they can open it") {
 		t.Fatalf("no explanation:\n%s", txt)
 	}
 	linkRows(t, m, m.current(), link)
@@ -645,4 +647,10 @@ func TestIDCommand(t *testing.T) {
 	if !strings.Contains(bufText(m, m.current()), "/id ") {
 		t.Fatal("help lacks /id")
 	}
+}
+
+// flatText joins wrapped timeline text: drops the nick column separator and
+// collapses whitespace, so phrases split by soft wrapping still match.
+func flatText(s string) string {
+	return strings.Join(strings.Fields(strings.ReplaceAll(s, "│", "")), " ")
 }
