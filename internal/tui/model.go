@@ -85,6 +85,7 @@ type Model struct {
 	emo     picker    // emoticon popup (picker.go)
 	cmdp    cmdPopup  // command popup (cmdpopup.go)
 	pathp   pathPopup // /share and /open path popup (pathpopup.go)
+	bufp    bufPopup  // /buffer popup (bufpopup.go)
 	nav     navState  // Ctrl+X, "new below" (nav.go)
 
 	width, height int
@@ -564,7 +565,7 @@ func (m *Model) handleEvent(ev chat.Event) tea.Cmd {
 }
 
 func (m *Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
-	if m.emo.open && m.pickerKey(k) || m.pathKey(k) || m.cmdPopupKey(k) {
+	if m.emo.open && m.pickerKey(k) || m.pathKey(k) || m.bufKey(k) || m.cmdPopupKey(k) {
 		return m, nil
 	}
 	if k.Type != tea.KeyTab {
@@ -612,6 +613,9 @@ func (m *Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case tea.KeyF2:
 		return m, m.toggleMembers()
+	case bufHotkey:
+		m.bufOpen()
+		return m, nil
 	case tea.KeyUp:
 		m.histPrev()
 		return m, nil
@@ -634,6 +638,7 @@ func (m *Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	m.pickerSync(k)
 	m.cmdSync()
 	m.pathSync()
+	m.bufSync()
 	return m, cmd
 }
 

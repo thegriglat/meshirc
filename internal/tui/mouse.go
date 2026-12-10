@@ -19,6 +19,9 @@ const (
 // anywhere else. Hit-testing uses the same layout as View.
 func (m *Model) handleMouse(ev tea.MouseMsg) tea.Cmd {
 	l := m.layout()
+	if cmd, ok := m.bufMouse(l, ev); ok {
+		return cmd
+	}
 	if m.pickerMouse(l, ev) || m.pathMouse(l, ev) || m.cmdMouse(l, ev) || m.belowMouse(l, ev) {
 		return nil
 	}

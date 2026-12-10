@@ -102,7 +102,7 @@ and paths. `/help` prints the same list.
 | `/set [key [value]]` | show or change settings (see below) |
 | `/notify [#chan\|buffer] [all\|mentions\|none]` | how loud a buffer is; no level: show it |
 | `/members`, `/nicks` | show or hide the member list (also F2) |
-| `/buffer N\|name`, `/buf`, `/N` | go to a buffer by number or name |
+| `/buffer N\|name`, `/buf`, `/b`, `/N` | go to a buffer by number or name; a popup lists the matching buffers as you type |
 | `/clear` | clear this buffer's timeline |
 | **Misc** | |
 | `/peers` | meshirc peers and DHT state |
@@ -116,6 +116,7 @@ and paths. `/help` prints the same list.
 |---|---|
 | Ctrl+N / Ctrl+P, Alt+1..9 | switch buffers |
 | Ctrl+X or Alt+A | next buffer with unread messages (mentions and DMs first) |
+| Ctrl+G | type `/buffer `: a popup lists buffers whose name contains the typed text (prefix matches first; Up/Down or Tab select, Enter goes, Esc closes) |
 | PgUp / PgDn | scroll (PgUp at the top loads older history) |
 | End or Ctrl+End | back to the bottom |
 | Up / Down | input history |

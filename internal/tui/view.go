@@ -26,6 +26,7 @@ func (m *Model) View() string {
 	rows = m.drawPicker(l, rows)
 	rows = m.drawCmdPopup(l, rows)
 	rows = m.drawPathPopup(l, rows)
+	rows = m.drawBufPopup(l, rows)
 	side := m.sidebarRows(l)
 	bottom := func(y int, s string) string { // sidebar │ s, below the timeline
 		if l.sideW == 0 {
@@ -96,14 +97,7 @@ func (m *Model) sidebarRows(l layout) []string {
 		if idx < 9 {
 			num = fmt.Sprint(idx + 1)
 		}
-		var right []seg
-		if b.unread > 0 {
-			badge, bs := fmt.Sprintf(" %d ", b.unread), styleBadge
-			if b.highlight {
-				badge, bs = fmt.Sprintf(" %d! ", b.unread), styleBadgeHL
-			}
-			right = []seg{{badge, bs}, {" ", lipgloss.NewStyle()}}
-		}
+		right := unreadBadge(b)
 		if !b.isStatus() {
 			// fixed column at the right edge (blank for DMs, so badges
 			// line up); the badge sits left of it
@@ -119,31 +113,48 @@ func (m *Model) sidebarRows(l layout) []string {
 			}
 			right = append(right, tag)
 		}
-		title := lipgloss.NewStyle()
-		switch {
-		case idx == m.cur:
-			title = title.Bold(true)
-		case b.notifyLevel() == chat.NotifyNone:
-			title = title.Foreground(colFaint)
-		case b.highlight:
-			title = title.Foreground(colHighlight).Bold(true)
-		case b.unread > 0:
-			title = title.Foreground(colText).Bold(true)
-		case b.activity:
-			title = title.Foreground(colText)
-		default:
-			title = title.Foreground(colDim)
-		}
 		avail := l.sideW - sidebarPrefix - lipgloss.Width(segsText(right))
 		left := []seg{
 			{marker, styleMarker},
 			{num, styleDim},
 			notifyGap(b),
-			{truncate(b.title, max(avail, 1)), title},
+			{truncate(b.title, max(avail, 1)), m.titleStyle(idx)},
 		}
 		rows[i] = renderBar(l.sideW, base, left, right)
 	}
 	return rows
+}
+
+// unreadBadge is the unread count of b as the sidebar shows it, with a
+// trailing blank: " 3 ", orange " 3! " on a mention or DM; nil when none.
+func unreadBadge(b *buffer) []seg {
+	if b.unread <= 0 {
+		return nil
+	}
+	badge, bs := fmt.Sprintf(" %d ", b.unread), styleBadge
+	if b.highlight {
+		badge, bs = fmt.Sprintf(" %d! ", b.unread), styleBadgeHL
+	}
+	return []seg{{badge, bs}, {" ", lipgloss.NewStyle()}}
+}
+
+// titleStyle is the sidebar style of buffer idx's title: bold when current,
+// faint when muted, orange on a mention or DM, bright when unread.
+func (m *Model) titleStyle(idx int) lipgloss.Style {
+	b, title := m.buffers[idx], lipgloss.NewStyle()
+	switch {
+	case idx == m.cur:
+		return title.Bold(true)
+	case b.notifyLevel() == chat.NotifyNone:
+		return title.Foreground(colFaint)
+	case b.highlight:
+		return title.Foreground(colHighlight).Bold(true)
+	case b.unread > 0:
+		return title.Foreground(colText).Bold(true)
+	case b.activity:
+		return title.Foreground(colText)
+	}
+	return title.Foreground(colDim)
 }
 
 func segsText(ss []seg) string {

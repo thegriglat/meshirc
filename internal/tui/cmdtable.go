@@ -71,7 +71,7 @@ var commands = []cmdSpec{
 	{name: "who", aliases: []string{"names"}, bare: true, arg: argChan, forms: []cmdForm{{"[#chan]", "list who is in a channel"}}},
 	{name: "peers", bare: true, forms: []cmdForm{{"", "show meshirc peers and the DHT state"}}},
 	{name: "members", aliases: []string{"nicks"}, bare: true, forms: []cmdForm{{"", "show or hide the member list of channels (also F2)"}}},
-	{name: "buffer", aliases: []string{"buf"}, arg: argChan, forms: []cmdForm{{"N|name", "go to buffer N or by name; /N (e.g. /2) also works"}}},
+	{name: "buffer", aliases: []string{"buf", "b"}, arg: argChan, forms: []cmdForm{{"N|name", "go to buffer N or by name (a popup lists matches as you type); /N also works"}}},
 	{name: "art", bare: true, arg: argArt, forms: []cmdForm{
 		{"name [args…]", "send an art (a text file) as a block; {me}, {1}… are filled in"},
 		{"", "list the arts and where your own go"},
@@ -154,6 +154,8 @@ var helpKeys = []string{
 	"keys: Ctrl+N/Ctrl+P or Alt+1..9 switch buffers, Ctrl+X or Alt+A: next buffer",
 	"      with unread messages (mentions and DMs first); PgUp/PgDn scroll,",
 	"      End or Ctrl+End back to the bottom; Up/Down input history; Ctrl+C quits",
+	"      Ctrl+G types \"/buffer \": a popup lists buffers matching what follows,",
+	"      Enter goes to the selected one",
 	"      F2 shows or hides the member list",
 	"      Tab completes /commands, #channels, nicks and /share paths",
 	"      / at the line start lists commands, : at a word start picks an emoticon",
