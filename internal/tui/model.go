@@ -212,6 +212,7 @@ func (m *Model) ensure(name string) (*buffer, bool) {
 	if nb.isChannel() {
 		nb.public = m.isPublic(name)
 	}
+	nb.notify = m.b.NotifyLevel(name)
 	pos := len(m.buffers)
 	if nb.isChannel() {
 		for i, b := range m.buffers {
@@ -302,7 +303,7 @@ func (m *Model) addLineLink(name string, kind itemKind, text, link string) {
 	if link != "" {
 		m.appendItem(b, &item{kind: itemLink, ts: now, text: sanitize(link)})
 	}
-	if b != m.current() {
+	if b != m.current() && b.notifyLevel() != chat.NotifyNone {
 		b.activity = true
 	}
 }
@@ -350,10 +351,7 @@ func (m *Model) addMessage(msg model.Message) {
 	if isInvite(it) {
 		m.addLine(m.current().name, itemNotice, inviteNotice(msg))
 	}
-	b.unread++
-	if it.highlight || b.isDM() {
-		b.highlight = true
-	}
+	m.countMessage(b, it)
 }
 
 // --- update ---
@@ -437,6 +435,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case nickMsg:
 		m.nick = msg.nick
 		return m, nil
+
+	case applyMsg:
+		return m, msg(m)
 	}
 
 	var cmd tea.Cmd
@@ -502,6 +503,8 @@ func (m *Model) handleEvent(ev chat.Event) tea.Cmd {
 		delete(m.peers, ev.Buffer)
 	case chat.EvNotice:
 		m.addLine(ev.Buffer, itemNotice, ev.Text)
+	case chat.EvWarning:
+		m.addWarning(ev.Buffer, ev.Text)
 	case chat.EvError:
 		if ev.Xfer != nil {
 			return m.handleTransfer(ev)
@@ -1025,6 +1028,9 @@ func (m *Model) execute(c Command) tea.Cmd {
 
 	case CmdDelete, CmdRekey:
 		return m.executeModeration(c)
+
+	case CmdWhois, CmdIgnore, CmdUnignore, CmdNotify:
+		return m.executePeers(c)
 
 	case CmdClear:
 		cur.items = nil

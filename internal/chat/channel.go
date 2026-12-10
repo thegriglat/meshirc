@@ -578,8 +578,8 @@ func (ch *channel) store(e *mlog.Entry, b model.Body) {
 		c.logf("chat: %s: store message: %v", ch.name, err)
 		return
 	}
-	c.seen(msg.Author, msg.Nick, b.Age, msg.TS)
-	if !inserted || ch.ctx.Err() != nil {
+	c.noteAuthor(ch.name, msg.Author, msg.Nick, b.Age, msg.TS)
+	if !inserted || ch.ctx.Err() != nil || c.isIgnored(msg.Author) {
 		return
 	}
 	m := msg

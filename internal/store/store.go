@@ -122,6 +122,29 @@ CREATE TABLE undecrypted (
 ) WITHOUT ROWID;
 CREATE INDEX undecrypted_epoch ON undecrypted(log_id, epoch);
 `,
+	// 5: every nick a peer used (/whois, nick spoofing warnings), ignored
+	// peers and per-buffer notify levels (peers2.go).
+	`
+CREATE TABLE nick_history (
+	peer_id    TEXT NOT NULL,
+	nick       TEXT NOT NULL,
+	nick_lc    TEXT NOT NULL,
+	first_seen INTEGER NOT NULL,
+	last_seen  INTEGER NOT NULL,
+	PRIMARY KEY (peer_id, nick_lc)
+) WITHOUT ROWID;
+CREATE INDEX nick_history_nick_lc ON nick_history(nick_lc);
+INSERT INTO nick_history(peer_id, nick, nick_lc, first_seen, last_seen)
+	SELECT peer_id, nick, nick_lc, ts, ts FROM nicks;
+CREATE TABLE ignored (
+	peer_id TEXT PRIMARY KEY,
+	added   INTEGER NOT NULL
+);
+CREATE TABLE notify_levels (
+	buffer TEXT PRIMARY KEY,
+	level  TEXT NOT NULL
+);
+`,
 }
 
 // Store is safe for concurrent use.

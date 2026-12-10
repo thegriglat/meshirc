@@ -92,6 +92,11 @@ var helpLines = []string{
 	"  /open [N]               open file N with its program (downloads it first)",
 	"  /files [all] [text]     list the files of this buffer (all: of every buffer),",
 	"                          only those whose name contains text; click a line to get it",
+	"  /whois nick             who is behind a nick: key fingerprint, connection, channels",
+	"  /ignore [nick]          hide a peer here (DMs dropped); no argument: list",
+	"  /unignore nick          show a peer again (hidden history comes back)",
+	"  /notify [#chan|N] [all|mentions|none]",
+	"                          how loud a buffer is; no level: show it",
 	"  /who [#chan]  /peers  /clear  /help  /quit",
 	"keys: Ctrl+N/Ctrl+P or Alt+1..9 switch buffers, PgUp/PgDn scroll,",
 	"      Tab completes nicks and /share paths, Up/Down input history, Ctrl+C quits",
@@ -284,6 +289,9 @@ func ParseCommand(line string) (Command, error) {
 		}
 		c.Nicks = args
 		return c, nil
+
+	case "whois", "wi", "ignore", "unignore", "notify":
+		return parsePeerCommand(name, args)
 
 	case "id":
 		if len(args) != 0 {

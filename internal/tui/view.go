@@ -5,6 +5,8 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
+
+	"github.com/thegriglat/meshirc/internal/chat"
 )
 
 // View implements tea.Model.
@@ -106,6 +108,8 @@ func (m *Model) sidebarRows(l layout) []string {
 		switch {
 		case idx == m.cur:
 			title = title.Bold(true)
+		case b.notifyLevel() == chat.NotifyNone:
+			title = title.Foreground(colFaint)
 		case b.highlight:
 			title = title.Foreground(colHighlight).Bold(true)
 		case b.unread > 0:
@@ -119,7 +123,7 @@ func (m *Model) sidebarRows(l layout) []string {
 		left := []seg{
 			{marker, styleMarker},
 			{num, styleDim},
-			{" ", lipgloss.NewStyle()},
+			notifyGap(b),
 			{truncate(b.title, max(avail, 1)), title},
 		}
 		rows[i] = renderBar(l.sideW, base, left, right)

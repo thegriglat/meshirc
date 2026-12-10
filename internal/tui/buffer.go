@@ -10,6 +10,7 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 
+	"github.com/thegriglat/meshirc/internal/chat"
 	"github.com/thegriglat/meshirc/internal/model"
 )
 
@@ -53,6 +54,8 @@ type buffer struct {
 	nicks map[string]bool // seen author nicks (completion)
 
 	public bool // channel without a secret (sidebar shows "pub")
+
+	notify chat.NotifyLevel // "" = all; see notifyLevel (notify.go)
 
 	files      []*fileEntry          // files[i].num == i+1
 	fileByCID  map[string]*fileEntry //

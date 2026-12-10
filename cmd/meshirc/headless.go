@@ -33,6 +33,7 @@ import (
 //	FILE <buffer> <name> <size> <cid> <nick·abcd>   (name quoted if needed)
 //	INVITE <buffer> <nick·abcd> <link>
 //	NOTICE <buffer> <text>
+//	WARNING <buffer> <text>             e.g. a nick now used by a different key
 //	ERROR <buffer> <text>               also for failed commands
 //	JOINED <buffer> / PARTED <buffer>
 //	DM <buffer> <nick>                  a DM buffer was opened
@@ -45,6 +46,7 @@ import (
 //	HIST <buffer> <rfc3339 ts> <nick·abcd>: <text>   /history
 //	FILES <buffer> <name> <size> <cid> <nick·abcd> <rfc3339 ts>   /files [all] [text], then OK <n> files
 //	BUFFER <buffer>                     current buffer changed
+//	WHOIS / IGNORED / NOTIFY            see headless_peers.go
 //
 // Stdin EOF or /quit shuts down.
 func runHeadless(ctx context.Context, c *chat.Client, n *node.Node, in io.Reader, out io.Writer) error {
@@ -319,7 +321,7 @@ func (h *headless) exec(ctx context.Context, line string) error {
 		}
 		h.printf("CONNECTED %d %s", len(ps), strings.Join(ids, " "))
 	case tui.CmdHelp:
-		h.printf("OK commands: /join /create /part /nick /msg /me /invite /link /share /get /files /delete /rekey /who /peers /id /buffer /history /quit")
+		h.printf("OK commands: /join /create /part /nick /msg /me /invite /link /share /get /files /delete /rekey /whois /ignore /unignore /notify /who /peers /id /buffer /history /quit")
 	case tui.CmdDelete:
 		if err := needBuf(); err != nil {
 			return err
@@ -353,6 +355,9 @@ func (h *headless) exec(ctx context.Context, line string) error {
 	case tui.CmdQuit:
 		return errQuit
 	default:
+		if ok, err := h.execPeers(cmd); ok {
+			return err
+		}
 		return fmt.Errorf("command not supported in headless mode")
 	}
 	return nil
@@ -464,6 +469,8 @@ func formatEvent(ev chat.Event) string {
 		}
 	case chat.EvNotice:
 		return fmt.Sprintf("NOTICE %s %s", buf, escape(ev.Text))
+	case chat.EvWarning:
+		return fmt.Sprintf("WARNING %s %s", buf, escape(ev.Text))
 	case chat.EvError:
 		return fmt.Sprintf("ERROR %s %s", buf, escape(ev.Text))
 	case chat.EvJoined:

@@ -84,6 +84,8 @@ type Event struct {
 type Backend interface {
 	Events() <-chan Event
 
+	PeerBackend // /whois, /ignore, /notify (whois.go)
+
 	Nick() string
 	SetNick(nick string) error
 	SelfID() string

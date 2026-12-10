@@ -168,7 +168,26 @@ Payload по `/meshirc/dm/1.0.0` = JSON `model.Body` (kind text/action/invite).
 /share путь...   /get [N|cid|префикс] [dir]   /open [N]   /files [all] [часть имени]
 /who   /peers   /id   /accept [#chan]   /help   /quit
 /delete [n]  /rekey [#chan] [ник…]
+/whois ник   /ignore [ник]   /unignore ник   /notify [#chan|N] [all|mentions|none]
 ```
+
+**Кто есть кто** (`chat/whois.go`, `chat/ignore.go`, `store/peers2.go`, миграция 5):
+- `nick_history(peer_id, nick, first_seen, last_seen)` — все ники каждого ключа
+  (`store.NoteNick` вместо `SeenNick` при каждом сообщении). `/whois` берёт отсюда прежние ники;
+  ник, которого сейчас ни у кого нет, ищется и среди прежних.
+- Отпечаток: SHA-256("meshirc fingerprint\0" ‖ сырой Ed25519-ключ), первые 80 бит, 5 групп по 4
+  hex-цифры — `chat.Fingerprint`.
+- Подмена: если ключ впервые пишет под ником, который раньше был у другого ключа (или это мой
+  ник), — `EvWarning` в этот буфер. «Впервые» = нет пары (ключ, ник) в истории, поэтому
+  предупреждение одно на пару и переживает перезапуск. Ник `anon` (по умолчанию) не в счёт.
+  Смена ника тем же ключом — `EvNotice` «alice·a11c is now known as bob» (только для сообщений
+  моложе 10 минут, не при догоне старой истории).
+- `/ignore` — фильтр в `chat.Client`, а не в TUI: события не эмитятся, `History`/`Files` их не
+  возвращают, лички (а с ними и приглашения) отбрасываются до записи. Записи журнала канала
+  принимаются и хранятся как обычно (DAG цел), так что `/unignore` возвращает историю (TUI
+  перечитывает последние страницы каналов). Так фильтр один на TUI и headless.
+- `/notify` — уровень буфера в `notify_levels` (`all` не хранится); TUI: `buffer.notifyLevel()`;
+  `none` не даёт ни счётчика, ни активности, `mentions` — счётчик только за упоминания и лички.
 
 Клавиши: Ctrl+N/Ctrl+P или Alt+1..9 — буферы, PgUp/PgDn — прокрутка
 (PgUp в начале подгружает старую историю через `History(before)`), Tab — дополнение ника
