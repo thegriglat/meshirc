@@ -118,11 +118,26 @@ func (m *Model) updateMisc(msg tea.Msg) (tea.Cmd, bool) {
 	return nil, true
 }
 
-// applyAway follows EvAway for the own state (peers' states are shown by
-// whoever lists them, via Backend.PeerAway).
+// applyAway follows EvAway: the own state goes to the status bar (the
+// /away reply prints its line), a peer's change is a line in the buffer it
+// was learned in. In a DM only "back" is printed: going away is already
+// announced there by the automatic reply.
 func (m *Model) applyAway(ev chat.Event) {
 	if ev.Text == m.selfID {
 		m.misc.away = m.b.Away()
+		return
+	}
+	if ev.Buffer == "" {
+		return
+	}
+	who := m.peerName(ev.Text)
+	text, away := m.b.PeerAway(ev.Text)
+	switch {
+	case away && strings.HasPrefix(ev.Buffer, "@"):
+	case away:
+		m.addLine(ev.Buffer, itemNotice, who+" is away: "+text)
+	default:
+		m.addLine(ev.Buffer, itemNotice, who+" is back")
 	}
 }
 

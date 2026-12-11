@@ -68,11 +68,31 @@ func TestAwayCommand(t *testing.T) {
 	if !strings.Contains(bufText(m, m.current()), "no longer marked as away") {
 		t.Fatal(bufText(m, m.current()))
 	}
-	// a peer's state is not shown as a line; the backend has it
-	fb.SetPeerAway(FakeAliceID, "brb")
+	// a peer's change is a line in the buffer it was learned in
+	fb.SetPeerAway("#demo", FakeAliceID, "brb")
 	pump(m, fb)
 	if text, ok := fb.PeerAway(FakeAliceID); !ok || text != "brb" {
 		t.Fatal("PeerAway")
+	}
+	_, demo := m.find("#demo")
+	if txt := bufText(m, demo); !strings.Contains(txt, "alice·a11c is away: brb") {
+		t.Fatal(txt)
+	}
+	fb.SetPeerAway("#demo", FakeAliceID, "")
+	pump(m, fb)
+	if txt := bufText(m, demo); !strings.Contains(txt, "alice·a11c is back") {
+		t.Fatal(txt)
+	}
+	// in a DM going away is the automatic reply's line, back is printed
+	fb.SetPeerAway("@"+FakeAliceID, FakeAliceID, "zzz")
+	fb.SetPeerAway("@"+FakeAliceID, FakeAliceID, "")
+	pump(m, fb)
+	_, dm := m.find("@" + FakeAliceID)
+	if dm == nil {
+		t.Fatal("no DM buffer")
+	}
+	if txt := bufText(m, dm); strings.Contains(txt, "is away") || !strings.Contains(txt, "alice·a11c is back") {
+		t.Fatal(txt)
 	}
 }
 

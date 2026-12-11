@@ -13,7 +13,8 @@ import (
 
 // Member list: a panel on the right of the timeline in channel buffers.
 // Online members (in the channel's topic right now) come first with a "*"
-// marker, then the ones known from messages, dimmed and unmarked. F2 or /members
+// marker ("~" and dimmed when away), then the ones known from messages,
+// dimmed and unmarked. F2 or /members
 // toggles it; it hides itself below membersMinTerm columns. A click on a
 // member opens a DM with them, the wheel scrolls the list.
 
@@ -167,19 +168,24 @@ func (m *Model) memberRows(l layout) []string {
 		case i == 0:
 			cell = styleDim.Bold(true).Render(truncate(fmt.Sprintf(" members (%d)", len(list)), cw))
 		case off+i-1 < len(list):
-			cell = memberCell(list[off+i-1], cw)
+			mb := list[off+i-1]
+			_, away := m.b.PeerAway(mb.ID) // memory only, never blocks
+			cell = memberCell(mb, away, cw)
 		}
 		rows[i] = sep + fit(cell, cw)
 	}
 	return rows
 }
 
-// memberCell renders " * nick·abcd" (online, nick colour) or
-// "   nick·abcd" (dimmed) in w cells.
-func memberCell(mb chat.Member, w int) string {
+// memberCell renders " * nick·abcd" (online, nick colour), " ~ nick·abcd"
+// (online and away, dimmed) or "   nick·abcd" (offline, dimmed) in w cells.
+func memberCell(mb chat.Member, away bool, w int) string {
 	name := truncate(memberName(mb), max(w-memberPrefix+1, 1))
 	if !mb.Online {
 		return styleDim.Render("   " + name)
+	}
+	if away {
+		return styleDim.Render(" ~ " + name)
 	}
 	nick, suffix := name, ""
 	if i := strings.LastIndex(name, "·"); i > 0 {

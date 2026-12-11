@@ -67,8 +67,9 @@ func (f *FakeBackend) PeerAway(peerID string) (string, bool) {
 	return t, ok
 }
 
-// SetPeerAway sets a fake peer's away state ("" = back) and emits EvAway.
-func (f *FakeBackend) SetPeerAway(peerID, text string) {
+// SetPeerAway sets a fake peer's away state ("" = back) and emits EvAway
+// in buffer.
+func (f *FakeBackend) SetPeerAway(buffer, peerID, text string) {
 	x := f.misc()
 	x.mu.Lock()
 	if text == "" {
@@ -77,7 +78,7 @@ func (f *FakeBackend) SetPeerAway(peerID, text string) {
 		x.peerAway[peerID] = text
 	}
 	x.mu.Unlock()
-	f.emit(chat.Event{Type: chat.EvAway, Text: peerID})
+	f.emit(chat.Event{Type: chat.EvAway, Buffer: buffer, Text: peerID})
 }
 
 // Ping implements chat.Backend: alice answers in 42 ms, bob is offline.

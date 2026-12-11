@@ -129,6 +129,20 @@ func TestMembersPanel(t *testing.T) {
 	}
 	checkView(t, m, 120, 20)
 
+	// away: "~" instead of "*", for peers and self; back restores it
+	fb.SetPeerAway("#demo", FakeAliceID, "brb")
+	enter(m, "/away lunch")
+	pump(m, fb)
+	if rows := panelRows(m); rows[1] != " ~ alice·a11c" || rows[3] != " ~ me·5e1f" {
+		t.Fatalf("away rows:\n%s", strings.Join(rows, "\n"))
+	}
+	fb.SetPeerAway("#demo", FakeAliceID, "")
+	enter(m, "/back")
+	pump(m, fb)
+	if rows := panelRows(m); rows[1] != " * alice·a11c" || rows[3] != " * me·5e1f" {
+		t.Fatalf("back rows:\n%s", strings.Join(rows, "\n"))
+	}
+
 	// hidden: narrow terminal, other buffers, F2, /members
 	send(m, tea.WindowSizeMsg{Width: membersMinTerm - 1, Height: 20})
 	if m.layout().memW != 0 {
