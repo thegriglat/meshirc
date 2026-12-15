@@ -231,17 +231,9 @@ func (c *Client) Channels() []model.Channel {
 	return out
 }
 
-// InviteLink implements Backend: a plain (k=) link with the own peer ID and,
-// after a rekey, the current key epoch (n=, x=).
-func (c *Client) InviteLink(channel string) (string, error) {
-	ch := c.channel(channel)
-	if ch == nil {
-		return "", fmt.Errorf("not in %s", channel)
-	}
-	return ch.plainInvite().String(), nil
-}
-
-// plainInvite is the k= invite of the channel at its current key epoch.
+// plainInvite is the k= invite of the channel at its current key epoch, with
+// the own peer ID. It is only ever sent by DM (the DM stream is end-to-end
+// encrypted), never shown: a k= link carries the channel secret.
 func (ch *channel) plainInvite() invite.Invite {
 	inv := invite.Invite{Channel: ch.name, Secret: ch.secret, Inviter: ch.c.selfStr}
 	if cur := ch.current(); cur.epoch > 0 {
@@ -257,18 +249,15 @@ func (ch *channel) joinSecret() string {
 }
 
 // Create implements Backend.
-func (c *Client) Create(ctx context.Context, channel string) (string, error) {
+func (c *Client) Create(ctx context.Context, channel string) error {
 	name, err := normalizeChannel(channel)
 	if err != nil {
-		return "", err
+		return err
 	}
 	if c.channel(name) != nil {
-		return "", fmt.Errorf("already in %s", name)
+		return fmt.Errorf("already in %s", name)
 	}
-	if err := c.Join(ctx, name, crypto.NewSecret()); err != nil {
-		return "", err
-	}
-	return c.InviteLink(name)
+	return c.Join(ctx, name, crypto.NewSecret())
 }
 
 // JoinLink implements Backend.

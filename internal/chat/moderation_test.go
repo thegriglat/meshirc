@@ -181,10 +181,10 @@ func TestRekeyExclusion(t *testing.T) {
 	connect(t, e, a)
 	connect(t, e, b)
 
-	link, err := a.Create(ctx(t), "#club")
-	if err != nil {
+	if err := a.Create(ctx(t), "#club"); err != nil {
 		t.Fatal(err)
 	}
+	link := mustLink(t, a, "#club")
 	for _, x := range []*tc{b, e} {
 		if err := x.JoinLink(ctx(t), link); err != nil {
 			t.Fatal(err)
@@ -286,7 +286,7 @@ func TestRekeyExclusion(t *testing.T) {
 	d := newTC(t, "dave", "")
 	connect(t, d, a)
 	connect(t, d, b)
-	if _, err := a.Invite(ctx(t), d.IDCard(), "#club"); err != nil { // addressed (e=) DM
+	if err := a.Invite(ctx(t), d.IDCard(), "#club"); err != nil { // addressed (e=) DM
 		t.Fatal(err)
 	}
 	sealed := d.waitFor("invite", func(ev Event) bool {
@@ -327,13 +327,15 @@ func TestRekeyExclusion(t *testing.T) {
 	}
 }
 
+// mustLink is the plain (k=) invite of a joined channel, as an invite DM
+// carries it (it is never shown to the user).
 func mustLink(t *testing.T, x *tc, ch string) string {
 	t.Helper()
-	l, err := x.InviteLink(ch)
-	if err != nil {
-		t.Fatal(err)
+	c := x.channel(ch)
+	if c == nil {
+		t.Fatalf("not in %s", ch)
 	}
-	return l
+	return c.plainInvite().String()
 }
 
 // TestUndecryptedLater: entries of an epoch whose key arrives later (here:

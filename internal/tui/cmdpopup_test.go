@@ -50,7 +50,7 @@ func TestCommandTable(t *testing.T) {
 	// every command kind ParseCommand produces comes from a table entry
 	for _, line := range []string{"/join #a", "/join meshirc://x", "/create #a", "/leave", "/nick a", "/msg a b",
 		"/me a", "/invite a", "/share /etc/hosts", "/get", "/who", "/id", "/peers", "/help", "/quit", "/clear",
-		"/accept", "/open", "/files", "/delete", "/rekey", "/goto 2", "/link"} {
+		"/accept", "/open", "/files", "/delete", "/rekey", "/goto 2"} {
 		c, err := ParseCommand(line)
 		if err != nil || c.Kind == CmdText || c.Kind == CmdNone {
 			t.Errorf("%q: %v %v", line, c.Kind, err)
@@ -156,7 +156,7 @@ func TestCmdPopupInsert(t *testing.T) {
 	}
 	// the syntax hint replaces the list
 	l := m.layout()
-	if l.cmd.hint != "/invite nick|meshirc://id/… [#chan] | age1… [#chan]" {
+	if l.cmd.hint != "/invite nick|meshirc://id/… [#chan]" {
 		t.Fatalf("hint %q", l.cmd.hint)
 	}
 	if rows := plainRows(m); !strings.Contains(rows[l.cmd.hintY], "/invite nick|meshirc://id/… [#chan]") {

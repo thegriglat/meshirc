@@ -919,12 +919,12 @@ func (m *Model) execute(c Command) tea.Cmd {
 	case CmdCreate:
 		m.pendingSwitch[c.Channel] = true
 		return m.do(here, func(ctx context.Context) (tea.Msg, error) {
-			link, err := b.Create(ctx, c.Channel)
-			if err != nil {
+			if err := b.Create(ctx, c.Channel); err != nil {
 				return nil, err
 			}
 			return openMsg{buffer: c.Channel, focus: true,
-				text: "created private channel " + c.Channel + ", invite link:", link: link}, nil
+				text: "created private channel " + c.Channel +
+					"; invite people: /invite nick or /invite <ID card>"}, nil
 		})
 
 	case CmdPart:
@@ -962,28 +962,10 @@ func (m *Model) execute(c Command) tea.Cmd {
 			return fail(err)
 		}
 		return m.do(here, func(ctx context.Context) (tea.Msg, error) {
-			link, err := b.Invite(ctx, c.Target, ch)
-			if err != nil {
+			if err := b.Invite(ctx, c.Target, ch); err != nil {
 				return nil, err
-			}
-			if link != "" {
-				return lineMsg{buffer: here, text: "invite link for " + c.Target +
-					" (only they can open it; pass it on through any messenger):", link: link}, nil
 			}
 			return lineMsg{buffer: here, text: "invited " + m.inviteeName(c.Target) + " to " + ch}, nil
-		})
-
-	case CmdLink:
-		ch, err := m.targetChannel(c.Channel)
-		if err != nil {
-			return fail(err)
-		}
-		return m.do(here, func(context.Context) (tea.Msg, error) {
-			link, err := b.InviteLink(ch)
-			if err != nil {
-				return nil, err
-			}
-			return lineMsg{buffer: here, text: "invite link for " + ch + ":", link: link}, nil
 		})
 
 	case CmdShare:

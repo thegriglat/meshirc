@@ -187,14 +187,10 @@ func (f *FakeBackend) Join(ctx context.Context, channel, secret string) error {
 }
 
 // Create implements chat.Backend.
-func (f *FakeBackend) Create(ctx context.Context, channel string) (string, error) {
+func (f *FakeBackend) Create(ctx context.Context, channel string) error {
 	var b [8]byte
 	_, _ = rand.Read(b[:])
-	secret := hex.EncodeToString(b[:])
-	if err := f.Join(ctx, channel, secret); err != nil {
-		return "", err
-	}
-	return f.link(channel, secret), nil
+	return f.Join(ctx, channel, hex.EncodeToString(b[:]))
 }
 
 func (f *FakeBackend) link(channel, secret string) string {
@@ -252,8 +248,8 @@ func (f *FakeBackend) Channels() []model.Channel {
 	return out
 }
 
-// InviteLink implements chat.Backend.
-func (f *FakeBackend) InviteLink(channel string) (string, error) {
+// inviteLink is the link an invite DM carries.
+func (f *FakeBackend) inviteLink(channel string) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	c, ok := f.channels[channel]
@@ -268,19 +264,19 @@ func (f *FakeBackend) resolve(target string) (string, error) {
 }
 
 // Invite implements chat.Backend.
-func (f *FakeBackend) Invite(ctx context.Context, target, channel string) (string, error) {
-	link, err := f.InviteLink(channel)
+func (f *FakeBackend) Invite(ctx context.Context, target, channel string) error {
+	link, err := f.inviteLink(channel)
 	if err != nil {
-		return "", err
+		return err
 	}
 	if strings.HasPrefix(target, "age1") {
-		return link, nil
+		return errors.New("an age key alone cannot be invited: use their ID card")
 	}
 	if card, ok := strings.CutPrefix(target, "meshirc://id/"); ok { // delivered by DM, like chat
 		target, _, _ = strings.Cut(card, "?")
 	}
 	_, err = f.Msg(ctx, target, link)
-	return "", err
+	return err
 }
 
 // IDCard implements chat.Backend.

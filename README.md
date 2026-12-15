@@ -47,14 +47,14 @@ A message sent to an empty channel is kept and marked "(no peers yet, will sync)
 
 | Goal | How |
 |---|---|
-| Create a private channel | `/create #friends` prints a link `meshirc://join/friends?k=…` |
-| Join by link | `/join meshirc://join/…` (or paste it and click) |
-| Show the link again | `/link [#chan]` |
-| Invite someone you already share a channel with | `/invite nick #friends` sends an addressed link by DM; they `/accept` or click it |
-| Invite a stranger safely | they run `/id` and send you their ID card `meshirc://id/<peerID>?age=age1…` (public, safe to send anywhere); while they are online you run `/invite <card> #friends`, and the invite arrives in their meshirc DMs |
+| Create a private channel | `/create #friends` |
+| Invite someone you already share a channel with | `/invite nick #friends` sends an invite by DM; they `/accept` or click it |
+| Invite a stranger | they run `/id` and send you their ID card `meshirc://id/<peerID>?age=age1…` (public, safe to send anywhere); while they are online you run `/invite <card> #friends`, and the invite arrives in their meshirc DMs |
 
-An addressed link (`e=` parameter) is encrypted to the recipient's key: only they can open it,
-so it can travel over any messenger. A plain `k=` link works for anyone who has it.
+Invites travel only by meshirc DM, so the invitee must be online at that moment. An invite is
+addressed to the invitee's key (`e=`): only they can open it. meshirc never shows an invite
+link to pass on: a plain `k=` link contains the channel secret. Old `k=` links still work
+with `/join`.
 
 ## Commands
 
@@ -66,13 +66,11 @@ and paths. `/help` prints the same list.
 | **Channels** | |
 | `/join #chan [secret]`, `/j` | join a public channel; a secret must be a generated one |
 | `/join meshirc://...` | join by invite link |
-| `/create #chan` | create a private channel, print its invite link |
+| `/create #chan` | create a private channel; invite people with `/invite` |
 | `/leave [#chan]` | leave a channel |
 | `/topic [text \| -]` | show or set the channel topic; `-` removes it |
 | `/who [#chan]`, `/names` | who is in a channel |
-| `/link [#chan]` | show the channel invite link |
 | `/invite nick\|meshirc://id/… [#chan]` | send an invite by DM (to an ID card: they must be online now) |
-| `/invite age1… [#chan]` | make an addressed link to pass on yourself |
 | `/accept [#chan]` | accept the newest invite (or the one to `#chan`) |
 | `/rekey [#chan] [nick…]` | new channel key; the listed members are left out |
 | **Messages** | |

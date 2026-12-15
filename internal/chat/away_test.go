@@ -45,10 +45,10 @@ func TestAway(t *testing.T) {
 	connect(t, b, a)
 	connect(t, e, a)
 
-	link, err := a.Create(ctx(t), "#team")
-	if err != nil {
+	if err := a.Create(ctx(t), "#team"); err != nil {
 		t.Fatal(err)
 	}
+	link := mustLink(t, a, "#team")
 	if err := b.JoinLink(ctx(t), link); err != nil {
 		t.Fatal(err)
 	}

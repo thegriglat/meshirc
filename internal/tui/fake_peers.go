@@ -215,5 +215,5 @@ func (f *FakeBackend) SpoofAlice(buffer string) {
 		"warning: nick alice is now used by a different key (alice·%s, before: alice·%s) — /whois to check",
 		shortID(FakeAlice2ID), shortID(FakeAliceID))})
 	f.Inject(model.Message{Buffer: buffer, Author: FakeAlice2ID, Nick: "alice", Kind: model.KindText,
-		TS: time.Now(), Text: "hi, it's alice from my new laptop - send me the invite link again?"})
+		TS: time.Now(), Text: "hi, it's alice from my new laptop - invite me again?"})
 }

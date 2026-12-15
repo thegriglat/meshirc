@@ -204,10 +204,10 @@ func (c *Client) handleDM(m node.DirectMsg) {
 }
 
 // Invite implements Backend (see the Backend doc for the target forms).
-func (c *Client) Invite(ctx context.Context, target, channel string) (string, error) {
+func (c *Client) Invite(ctx context.Context, target, channel string) error {
 	ch := c.channel(channel)
 	if ch == nil {
-		return "", fmt.Errorf("not in %s", channel)
+		return fmt.Errorf("not in %s", channel)
 	}
 	target = strings.TrimSpace(target)
 	plain := ch.plainInvite()
@@ -224,34 +224,29 @@ func (c *Client) Invite(ctx context.Context, target, channel string) (string, er
 
 	switch {
 	case strings.HasPrefix(target, "age1"):
-		if !keys.ValidRecipient(target) {
-			return "", fmt.Errorf("invalid age recipient %q", target)
-		}
-		return sealed(target)
+		return errors.New("an age key alone cannot be invited (an invite goes by DM): " +
+			"use their ID card, /invite meshirc://id/…")
 	case strings.HasPrefix(target, keys.IDCardPrefix):
-		return "", c.inviteCard(ctx, target, sealed)
+		return c.inviteCard(ctx, target, sealed)
 	}
 
 	p, err := c.resolvePeer(target)
 	if err != nil {
-		return "", err
+		return err
 	}
 	link := plain.String()
 	if ch.secret != "" {
 		rcpt, err := c.st.PeerAge(p.String())
 		if err != nil {
-			return "", err
+			return err
 		}
 		if rcpt != "" {
 			if link, err = sealed(rcpt); err != nil {
-				return "", err
+				return err
 			}
 		}
 	}
-	if err := c.sendDM(ctx, p, model.KindInvite, link); err != nil {
-		return "", err
-	}
-	return "", nil
+	return c.sendDM(ctx, p, model.KindInvite, link)
 }
 
 // inviteCard delivers an invite addressed to the age key of an ID card by
