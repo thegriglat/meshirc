@@ -39,6 +39,7 @@ type item struct {
 	summary   *item      // presence.go: the summary of the run this notice starts
 	blk       *blockView // KindBlock: lines and fold state (block.go)
 	pending   bool       // own channel message sent while nobody was there (netstatus.go)
+	top       bool       // stays the first line (the DM header, see verbaVolant)
 
 	// render cache
 	cacheW    int
@@ -126,7 +127,7 @@ func (b *buffer) insert(it *item) int {
 			break
 		}
 		i = hi
-		for i > lo && b.items[i-1].ts.After(it.ts) {
+		for i > lo && !b.items[i-1].top && b.items[i-1].ts.After(it.ts) {
 			i--
 		}
 	}

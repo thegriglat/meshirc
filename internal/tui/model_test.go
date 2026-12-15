@@ -655,3 +655,25 @@ func TestIDCommand(t *testing.T) {
 func flatText(s string) string {
 	return strings.Join(strings.Fields(strings.ReplaceAll(s, "│", "")), " ")
 }
+
+// TestDMHeader: a DM buffer starts with one local "verba volant" line that
+// stays on top, even above older messages.
+func TestDMHeader(t *testing.T) {
+	m, _ := setupDemo(t, 0)
+	buf := "@" + FakeBobID
+	send(m, eventMsg{chat.Event{Type: chat.EvDMOpened, Buffer: buf, Text: "bob"}})
+	send(m, eventMsg{chat.Event{Type: chat.EvMessage, Msg: &model.Message{
+		ID: "d1", Buffer: buf, Author: FakeBobID, Nick: "bob", Kind: model.KindText,
+		Text: "earlier", TS: time.Now().Add(-time.Hour)}}})
+	send(m, eventMsg{chat.Event{Type: chat.EvDMOpened, Buffer: buf, Text: "bob"}})
+	b := mustBuf(t, m, buf)
+	if len(b.items) == 0 || b.items[0].text != verbaVolant {
+		t.Fatalf("first line not the header:\n%s", bufText(m, b))
+	}
+	if n := strings.Count(bufText(m, b), verbaVolant); n != 1 {
+		t.Fatalf("header shown %d times", n)
+	}
+	if strings.Contains(bufText(m, mustBuf(t, m, "#demo")), verbaVolant) {
+		t.Fatal("header in a channel")
+	}
+}

@@ -188,6 +188,8 @@ and keep their signatures — and dropped into your art folder.
 - **Public channels** (`pub`) have keys derived from the name: anyone who knows the name can
   read them.
 - **DMs** go over a direct encrypted libp2p stream (Noise) and work only while both are online.
+  They are never saved: a DM buffer (headed `-- verba volant --`) lives only while meshirc
+  runs and is empty after a restart.
 - **`/rekey`** gives a channel a new key that the listed members do not get. They still see
   that traffic happens (who, when, sizes) but not its content. There is no forward secrecy:
   a leaked key opens its whole key epoch.
@@ -223,7 +225,7 @@ Run a bot with its own data directory (`--data ~/.mybot --nick bot`) and invite 
 - Peers must reach each other directly: same LAN, a public IP or forwarded `--port`, or
   successful NAT hole punching. A relayed-only connection is shown as "relayed" and does not
   carry chat.
-- DMs work only while both sides are online.
+- DMs work only while both sides are online and are not saved (no DM history after a restart).
 - Messages cannot be edited; deletion is best-effort.
 - Replies exist in channels only, and there are no threads: a reply is a message with one quoted
   line above it. Older versions show it as a plain message.

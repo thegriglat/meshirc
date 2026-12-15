@@ -109,6 +109,32 @@ func TestReopen(t *testing.T) {
 	}
 }
 
+// TestDropDMHistory: upgrading a database that cached DMs deletes them and
+// keeps channel history.
+func TestDropDMHistory(t *testing.T) {
+	s, path := openTemp(t)
+	for _, b := range []string{"#a", "@peer"} {
+		if _, err := s.AddMessage(model.Message{ID: b, Buffer: b, Author: "p1", Kind: model.KindText, Text: "x", TS: base}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.db.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, dmPurge-1)); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	s2, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s2.Close()
+	if ms, _ := s2.Messages("@peer", 0, model.Cursor{}); len(ms) != 0 {
+		t.Fatalf("DMs kept: %+v", ms)
+	}
+	if ms, _ := s2.Messages("#a", 0, model.Cursor{}); len(ms) != 1 {
+		t.Fatalf("channel history: %+v", ms)
+	}
+}
+
 func TestOpenNewerSchema(t *testing.T) {
 	s, path := openTemp(t)
 	if _, err := s.db.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, len(migrations)+1)); err != nil {
@@ -346,7 +372,6 @@ func TestFiles(t *testing.T) {
 	add("at", "#a", model.KindText, 2, "p1")
 	add("gone", "#a", model.KindFile, 4, "p2")
 	add("b1", "#b", model.KindFile, 1, "p1")
-	add("dm", "@peer", model.KindFile, 0, "p1")
 	if _, ok, err := s.HideMessage("gone", "p2"); err != nil || !ok {
 		t.Fatalf("hide: %v %v", ok, err)
 	}
@@ -371,7 +396,7 @@ func TestFiles(t *testing.T) {
 	if got := ids("#none"); got != "" {
 		t.Fatalf("#none: %q", got)
 	}
-	if got := ids(""); got != "a1 a3 b1 dm" {
+	if got := ids(""); got != "a1 a3 b1" {
 		t.Fatalf("all: %q", got)
 	}
 }

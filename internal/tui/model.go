@@ -211,6 +211,10 @@ func (m *Model) bufferTitle(name string) string {
 	return name
 }
 
+// verbaVolant heads every DM buffer: DMs are not stored, they live only
+// while the program runs ("scripta manent" are the channels).
+const verbaVolant = "-- verba volant --"
+
 // ensure returns the buffer called name, creating it if needed. Channels are
 // kept before DMs in the sidebar.
 func (m *Model) ensure(name string) (*buffer, bool) {
@@ -227,6 +231,9 @@ func (m *Model) ensure(name string) (*buffer, bool) {
 	if nb.isChannel() {
 		nb.public = m.isPublic(name)
 		m.loadTopic(nb)
+	}
+	if nb.isDM() {
+		nb.items = append([]*item{{kind: itemNotice, ts: time.Now(), text: verbaVolant, top: true}}, nb.items...)
 	}
 	nb.notify = m.b.NotifyLevel(name)
 	pos := len(m.buffers)
