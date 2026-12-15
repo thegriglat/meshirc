@@ -90,7 +90,7 @@ type Event struct {
 //   - The UI never echoes locally: every message the user sends (channel or
 //     DM) comes back as EvMessage with Msg.Mine = true.
 //   - Join, Create and JoinLink all emit EvJoined for the channel.
-//   - Nick, SelfID, NickOf, Who and IDCard never block (memory only).
+//   - Nick, SelfID, NickOf and Who never block (memory only).
 //     NickOf returns the bare nick (no "·abcd" suffix); the UI adds it.
 //
 // Buffer naming: "#chan" for channels, "@<peerID>" for DMs, "" for status.
@@ -114,19 +114,14 @@ type Backend interface {
 	Part(channel string) error
 	Channels() []model.Channel
 	// Invite invites target to channel by DM; an invite link is never
-	// returned or shown. target is a nick, peer ID or ID card
-	// ("meshirc://id/…"); a bare age recipient ("age1…") is an error.
-	//   - nick / peer ID: if the peer's age recipient is known, an addressed
-	//     invite (secret sealed with age, e=) is sent by DM; otherwise a plain
-	//     k= link is sent by DM (the DM stream is already end-to-end
-	//     encrypted).
-	//   - ID card: an invite addressed to the card's age key is sent by DM
-	//     to the card's peer, connecting through the DHT if needed (about
-	//     10 s). The peer must be online; otherwise an error, nothing is
-	//     queued.
+	// returned or shown. target is a nick (nick·abcd) or a peer ID; an old
+	// ID card ("meshirc://id/<peerID>?…") counts as its peer ID, a bare age
+	// recipient ("age1…") is an error. If the peer's age recipient is known,
+	// an addressed invite (secret sealed with age, e=) is sent by DM;
+	// otherwise a plain k= link is sent by DM (the DM stream is already
+	// end-to-end encrypted). The DM connects through the DHT if needed; the
+	// peer must be online, otherwise an error, nothing is queued.
 	Invite(ctx context.Context, target, channel string) error
-	// IDCard returns the own ID card: meshirc://id/<peerID>?age=<age1…>.
-	IDCard() string
 
 	// Send sends text (kind text, action or block) to a buffer (#chan or
 	// @peer). A block is normalized and checked against the block limits

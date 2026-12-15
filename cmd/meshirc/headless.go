@@ -26,7 +26,7 @@ import (
 //
 //	SELF <peerID>                       at startup
 //	ADDR <multiaddr>                    at startup, one per listen address
-//	ID <id card>                        at startup and for /id
+//	ID <peerID>                         at startup and for /id (what others /invite)
 //	NICK <nick>                         at startup and on change
 //	MSG <buffer> <nick·abcd>: <text>
 //	BLOCK <buffer> <nick·abcd> <n>      a block, then n lines "| <line>" (headless_art.go)
@@ -69,7 +69,7 @@ func runHeadless(ctx context.Context, c *chat.Client, n *node.Node, artDir strin
 	for _, a := range n.Addrs() {
 		h.printf("ADDR %s", a)
 	}
-	h.printf("ID %s", c.IDCard())
+	h.printf("ID %s", c.SelfID())
 	h.printf("NICK %s", c.Nick())
 
 	evDone := make(chan struct{})
@@ -163,7 +163,7 @@ func (h *headless) exec(ctx context.Context, line string) error {
 			h.setBuffer(b)
 			return nil
 		case "/id":
-			h.printf("ID %s", c.IDCard())
+			h.printf("ID %s", c.SelfID())
 			return nil
 		case "/history":
 			limit := 50

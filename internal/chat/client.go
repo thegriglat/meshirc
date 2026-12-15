@@ -108,7 +108,6 @@ type Client struct {
 	self    peer.ID
 	selfStr string
 	ageRcpt string
-	idCard  string
 	opts    Options
 	logf    func(format string, args ...any)
 
@@ -206,7 +205,6 @@ func New(ctx context.Context, opts Options) (*Client, error) {
 		fetching:  map[string]bool{},
 		fetchSem:  make(chan struct{}, 2),
 	}
-	c.idCard = keys.IDCard(c.selfStr, c.ageRcpt)
 	if err := c.loadSettings(); err != nil {
 		cancel()
 		return nil, err
@@ -266,9 +264,6 @@ func (c *Client) Nick() string {
 
 // SelfID implements Backend.
 func (c *Client) SelfID() string { return c.selfStr }
-
-// IDCard implements Backend.
-func (c *Client) IDCard() string { return c.idCard }
 
 // SetNick implements Backend.
 func (c *Client) SetNick(nick string) error {

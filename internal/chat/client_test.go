@@ -540,22 +540,26 @@ func TestDMAndInvites(t *testing.T) {
 	send(t, a, "#priv", "welcome bob")
 	b.waitMsg("#priv", "welcome bob")
 
-	// Invite to an ID card: delivered by DM, addressed to the card's key.
-	if err := a.Invite(ctx(t), e.IDCard(), "#priv"); err != nil {
+	// Invite by peer ID: addressed once eve's age key is known (her DM).
+	if _, err := e.Msg(ctx(t), a.SelfID(), "hi"); err != nil {
 		t.Fatal(err)
 	}
-	link := e.waitFor("card invite", func(ev Event) bool {
+	a.waitMsg("@"+e.SelfID(), "hi")
+	if err := a.Invite(ctx(t), e.SelfID(), "#priv"); err != nil {
+		t.Fatal(err)
+	}
+	link := e.waitFor("peer ID invite", func(ev Event) bool {
 		return ev.Type == EvMessage && ev.Buffer == "@"+a.SelfID() && ev.Msg != nil && ev.Msg.Kind == model.KindInvite
 	}).Msg.Text
 	if !strings.Contains(link, "e=") {
-		t.Fatalf("card invite %q", link)
+		t.Fatalf("peer ID invite %q", link)
 	}
-	if err := a.Invite(ctx(t), a.IDCard(), "#priv"); err == nil {
-		t.Fatal("invite to own card accepted")
+	if err := a.Invite(ctx(t), a.SelfID(), "#priv"); err == nil {
+		t.Fatal("invite to own peer ID accepted")
 	}
-	if err := a.Invite(ctx(t), newTC(t, "frank", "").IDCard(), "#priv"); err == nil ||
-		!strings.Contains(err.Error(), "not reachable") {
-		t.Fatalf("invite to an unreachable card: %v", err)
+	if err := a.Invite(ctx(t), newTC(t, "frank", "").SelfID(), "#priv"); err == nil ||
+		!strings.Contains(err.Error(), "offline") {
+		t.Fatalf("invite to an unreachable peer: %v", err)
 	}
 	if err := b.JoinLink(ctx(t), link); err == nil {
 		t.Fatal("bob opened eve's invite")
@@ -565,9 +569,9 @@ func TestDMAndInvites(t *testing.T) {
 	}
 	e.waitFor("eve joined", func(ev Event) bool { return ev.Type == EvJoined && ev.Buffer == "#priv" })
 	e.waitMsg("#priv", "welcome bob") // history catch-up
-	// A bare age key: refused, pointing to the ID card (no visible links).
+	// A bare age key: refused, pointing to the peer ID (no visible links).
 	k, _ := keys.LoadOrCreate(filepath.Join(t.TempDir(), "x.key"))
-	if err := a.Invite(ctx(t), k.Recipient(), "#priv"); err == nil || !strings.Contains(err.Error(), "ID card") {
+	if err := a.Invite(ctx(t), k.Recipient(), "#priv"); err == nil || !strings.Contains(err.Error(), "/invite <peer ID>") {
 		t.Fatalf("Invite(age): %v", err)
 	}
 	if err := a.Invite(ctx(t), "bob", "#nope"); err == nil {
@@ -578,7 +582,8 @@ func TestDMAndInvites(t *testing.T) {
 	if err := a.Join(ctx(t), "#open", ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.Invite(ctx(t), e.IDCard(), "#open"); err != nil {
+	// An old ID card counts as its peer ID (its age key is ignored).
+	if err := a.Invite(ctx(t), OldIDCardPrefix+e.SelfID()+"?age="+k.Recipient(), "#open"); err != nil {
 		t.Fatal(err)
 	}
 	link = e.waitFor("public invite", func(ev Event) bool {

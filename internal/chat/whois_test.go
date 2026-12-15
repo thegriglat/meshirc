@@ -27,7 +27,7 @@ func TestFingerprint(t *testing.T) {
 		t.Fatal("garbage accepted")
 	}
 	w, err := a.Whois("alice")
-	if err != nil || !w.Self || w.Fingerprint != fp || w.Age != a.IDCard()[strings.Index(a.IDCard(), "age=")+4:] || !w.Online() {
+	if err != nil || !w.Self || w.Fingerprint != fp || w.Age != a.ageRcpt || !w.Online() {
 		t.Fatalf("self whois = %+v, %v", w, err)
 	}
 }

@@ -270,18 +270,10 @@ func (f *FakeBackend) Invite(ctx context.Context, target, channel string) error 
 		return err
 	}
 	if strings.HasPrefix(target, "age1") {
-		return errors.New("an age key alone cannot be invited: use their ID card")
+		return errors.New("an age key alone cannot be invited: use their peer ID, /invite <peer ID> (ask them for /id)")
 	}
-	if card, ok := strings.CutPrefix(target, "meshirc://id/"); ok { // delivered by DM, like chat
-		target, _, _ = strings.Cut(card, "?")
-	}
-	_, err = f.Msg(ctx, target, link)
+	_, err = f.Msg(ctx, chat.OldIDCardPeer(target), link)
 	return err
-}
-
-// IDCard implements chat.Backend.
-func (f *FakeBackend) IDCard() string {
-	return "meshirc://id/" + f.SelfID() + "?age=age1fakefakefake"
 }
 
 // Send implements chat.Backend.

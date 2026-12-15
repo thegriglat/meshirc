@@ -30,7 +30,7 @@ const (
 	CmdShare                   // Paths (~ expanded, file:// decoded)
 	CmdGet                     // Num (file number) or CID (CID or prefix); neither = newest file; Dir (~ expanded, "" = default)
 	CmdWho                     // Channel ("" = current buffer)
-	CmdID                      // show own ID card
+	CmdID                      // show own peer ID
 	CmdPeers
 	CmdHelp
 	CmdQuit
@@ -184,10 +184,9 @@ func ParseCommand(line string) (Command, error) {
 		return Command{Kind: CmdMe, Text: text}, nil
 
 	case "invite":
-		// The target is passed verbatim: a nick, peer ID or ID card
-		// (meshirc://id/…); never normalised.
+		// The target is passed verbatim: a nick or peer ID; never normalised.
 		if len(args) < 1 || len(args) > 2 {
-			return Command{}, usage("/invite nick|meshirc://id/… [#chan]")
+			return Command{}, usage("/invite nick|peerID [#chan]")
 		}
 		c := Command{Kind: CmdInvite, Target: args[0]}
 		if len(args) == 2 {

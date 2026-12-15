@@ -207,75 +207,41 @@ func (c *Client) Invite(ctx context.Context, target, channel string) error {
 		return fmt.Errorf("not in %s", channel)
 	}
 	target = strings.TrimSpace(target)
-	plain := ch.plainInvite()
-	sealed := func(rcpt string) (string, error) {
-		if ch.secret == "" {
-			return plain.String(), nil // public channel: nothing to hide
-		}
-		s, err := keys.SealSecret(rcpt, ch.joinSecret())
-		if err != nil {
-			return "", err
-		}
-		return invite.Invite{Channel: ch.name, Sealed: s, Inviter: c.selfStr}.String(), nil
-	}
-
-	switch {
-	case strings.HasPrefix(target, "age1"):
+	if strings.HasPrefix(target, "age1") {
 		return errors.New("an age key alone cannot be invited (an invite goes by DM): " +
-			"use their ID card, /invite meshirc://id/…")
-	case strings.HasPrefix(target, keys.IDCardPrefix):
-		return c.inviteCard(ctx, target, sealed)
+			"use their peer ID, /invite <peer ID> (ask them for /id)")
 	}
-
-	p, err := c.resolvePeer(target)
+	p, err := c.resolvePeer(OldIDCardPeer(target))
 	if err != nil {
 		return err
 	}
-	link := plain.String()
+	link := ch.plainInvite().String()
 	if ch.secret != "" {
 		rcpt, err := c.st.PeerAge(p.String())
 		if err != nil {
 			return err
 		}
 		if rcpt != "" {
-			if link, err = sealed(rcpt); err != nil {
+			s, err := keys.SealSecret(rcpt, ch.joinSecret())
+			if err != nil {
 				return err
 			}
+			link = invite.Invite{Channel: ch.name, Sealed: s, Inviter: c.selfStr}.String()
 		}
 	}
 	return c.sendDM(ctx, p, model.KindInvite, link)
 }
 
-// inviteCard delivers an invite addressed to the age key of an ID card by
-// DM to the card's peer, which must be online: the invite goes only to
-// someone reachable right now, never through another messenger. The
-// card's age key is used for this invite only (a card is not a signed
-// statement of its peer, so it does not replace the key the peer announces).
-func (c *Client) inviteCard(ctx context.Context, card string, sealed func(rcpt string) (string, error)) error {
-	pid, rcpt, err := keys.ParseIDCard(card)
-	if err != nil {
-		return err
+// OldIDCardPrefix starts the ID cards of older clients
+// (meshirc://id/<peerID>?age=…). Only their peer ID is used now.
+const OldIDCardPrefix = "meshirc://id/"
+
+// OldIDCardPeer returns the peer ID of an old ID card, or s unchanged.
+func OldIDCardPeer(s string) string {
+	if rest, ok := strings.CutPrefix(s, OldIDCardPrefix); ok {
+		s, _, _ = strings.Cut(rest, "?")
 	}
-	p, err := peer.Decode(pid)
-	if err != nil {
-		return err
-	}
-	if p == c.self {
-		return errors.New("that is your own ID card")
-	}
-	link, err := sealed(rcpt)
-	if err != nil {
-		return err
-	}
-	if c.isClosed() {
-		return ErrClosed
-	}
-	if err := c.n.Reach(ctx, p); err != nil {
-		c.logf("chat: invite %s: %v", p, err)
-		return fmt.Errorf("%s is not reachable now: an invite goes only to someone online; "+
-			"ask them to start meshirc and try again", c.displayNick(pid))
-	}
-	return c.sendDM(ctx, p, model.KindInvite, link)
+	return s
 }
 
 func randomID() string {
