@@ -78,9 +78,6 @@ func TestParseCommand(t *testing.T) {
 		{"/ID  ", Command{Kind: CmdID}, ""},
 		{"/id bob", Command{}, "usage: /id"},
 
-		{"/link", Command{Kind: CmdLink}, ""},
-		{"/link #go", Command{Kind: CmdLink, Channel: "#go"}, ""},
-
 		// paths that do not exist: shell-like words (existing ones are
 		// covered by TestShareArgs)
 		{"/share ~/docs/my file.pdf", Command{Kind: CmdShare, Paths: []string{"/home/u/docs/my", "file.pdf"}}, ""},

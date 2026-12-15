@@ -43,7 +43,6 @@ import (
 //	NET <peers> <relayed> dht=<off|connecting|ready> conns=<n>   network state changed
 //	PRESENCE <@peerID> <online|offline> a known peer connected or disconnected
 //	TRANSFER <buffer> <text>
-//	LINK <channel|target> <link>        /create, /link, /invite returning a link
 //	OK <text>                           other successful commands
 //	WHO <channel> <nick·abcd>...
 //	CONNECTED <count> <peerID>...       /peers
@@ -231,11 +230,10 @@ func (h *headless) exec(ctx context.Context, line string) error {
 			h.setBuffer(canonical(c, inv.Channel))
 		}
 	case tui.CmdCreate:
-		link, err := c.Create(cctx, cmd.Channel)
-		if err != nil {
+		if err := c.Create(cctx, cmd.Channel); err != nil {
 			return err
 		}
-		h.printf("LINK %s %s", cmd.Channel, link)
+		h.printf("OK created %s", cmd.Channel)
 		h.setBuffer(canonical(c, cmd.Channel))
 	case tui.CmdPart:
 		ch, err := channelOr(cmd.Channel)
@@ -261,25 +259,10 @@ func (h *headless) exec(ctx context.Context, line string) error {
 		if err != nil {
 			return err
 		}
-		link, err := c.Invite(cctx, cmd.Target, ch)
-		if err != nil {
+		if err := c.Invite(cctx, cmd.Target, ch); err != nil {
 			return err
 		}
-		if link != "" {
-			h.printf("LINK %s %s", cmd.Target, link)
-		} else {
-			h.printf("OK invited %s to %s", cmd.Target, ch)
-		}
-	case tui.CmdLink:
-		ch, err := channelOr(cmd.Channel)
-		if err != nil {
-			return err
-		}
-		link, err := c.InviteLink(ch)
-		if err != nil {
-			return err
-		}
-		h.printf("LINK %s %s", ch, link)
+		h.printf("OK invited %s to %s", cmd.Target, ch)
 	case tui.CmdShare:
 		if err := needBuf(); err != nil {
 			return err
@@ -337,7 +320,7 @@ func (h *headless) exec(ctx context.Context, line string) error {
 		}
 		h.printf("CONNECTED %d %s", len(ps), strings.Join(ids, " "))
 	case tui.CmdHelp:
-		h.printf("OK commands: /join /create /leave /nick /msg /query /close /me /reply /topic /invite /link /share /get /files /delete /rekey /whois /ignore /unignore /notify /away /back /ping /retry /set /art /who /peers /id /goto /history /quit")
+		h.printf("OK commands: /join /create /leave /nick /msg /query /close /me /reply /topic /invite /share /get /files /delete /rekey /whois /ignore /unignore /notify /away /back /ping /retry /set /art /who /peers /id /goto /history /quit")
 	case tui.CmdReply:
 		if err := needBuf(); err != nil {
 			return err

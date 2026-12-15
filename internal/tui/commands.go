@@ -27,7 +27,6 @@ const (
 	CmdMsg                     // Target, Text
 	CmdMe                      // Text
 	CmdInvite                  // Target, Channel ("" = current buffer)
-	CmdLink                    // Channel ("" = current buffer)
 	CmdShare                   // Paths (~ expanded, file:// decoded)
 	CmdGet                     // Num (file number) or CID (CID or prefix); neither = newest file; Dir (~ expanded, "" = default)
 	CmdWho                     // Channel ("" = current buffer)
@@ -149,9 +148,6 @@ func ParseCommand(line string) (Command, error) {
 	case "accept":
 		return optChannel(CmdAccept, args, "/accept [#chan]")
 
-	case "link":
-		return optChannel(CmdLink, args, "/link [#chan]")
-
 	case "who":
 		return optChannel(CmdWho, args, "/who [#chan]")
 
@@ -188,10 +184,10 @@ func ParseCommand(line string) (Command, error) {
 		return Command{Kind: CmdMe, Text: text}, nil
 
 	case "invite":
-		// The target is passed verbatim: a nick, peer ID, age recipient
-		// (age1…) or ID card (meshirc://id/…); never normalised.
+		// The target is passed verbatim: a nick, peer ID or ID card
+		// (meshirc://id/…); never normalised.
 		if len(args) < 1 || len(args) > 2 {
-			return Command{}, usage("/invite nick|age1…|meshirc://id/… [#chan]")
+			return Command{}, usage("/invite nick|meshirc://id/… [#chan]")
 		}
 		c := Command{Kind: CmdInvite, Target: args[0]}
 		if len(args) == 2 {

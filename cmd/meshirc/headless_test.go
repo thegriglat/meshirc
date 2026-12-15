@@ -166,11 +166,16 @@ func TestHeadlessSmoke(t *testing.T) {
 	addr := a.wait(`^ADDR (/ip4/127\.0\.0\.1/\S+)$`)[1]
 	aid := a.wait(`^SELF (\S+)$`)[1]
 	b := start(t, bin, "bob", "--connect", addr)
+	bid := b.wait(`^SELF (\S+)$`)[1]
 	b.wait(`^PEERS \* [1-9]`)
 
 	a.send("/create #smoke")
-	link := a.wait(`^LINK #smoke (meshirc://join/smoke\?\S+)$`)[1]
+	a.wait(`^OK created #smoke$`)
 	a.wait(`^JOINED #smoke$`)
+	a.send("/invite " + bid + " #smoke") // the link travels only by DM
+	a.wait(`^OK invited ` + bid + ` to #smoke$`)
+	a.wait(`^DM @` + bid + ` `) // the invite opened the DM buffer
+	link := b.wait(`^INVITE @` + aid + ` alice·\S{4} (meshirc://join/smoke\?\S+)$`)[1]
 	b.send("/join " + link)
 	b.wait(`^JOINED #smoke$`)
 	b.wait(`^BUFFER #smoke$`)
@@ -205,7 +210,6 @@ func TestHeadlessSmoke(t *testing.T) {
 	}
 
 	b.send("/msg alice psst")
-	a.wait(`^DM @\S+ bob$`)
 	a.wait(`^MSG @\S+ bob·\S{4}: psst$`)
 	b.send("/who #smoke")
 	b.wait(`^WHO #smoke bob·\S{4} alice·\S{4}$`)

@@ -105,28 +105,26 @@ type Backend interface {
 
 	// Join joins a channel. secret "" = public channel.
 	Join(ctx context.Context, channel, secret string) error
-	// Create joins a new private channel with a random secret and returns
-	// its invite link.
-	Create(ctx context.Context, channel string) (link string, err error)
-	// JoinLink joins via a meshirc:// invite link.
+	// Create joins a new private channel with a random secret. Its invite
+	// link is never shown: people are invited by DM (Invite).
+	Create(ctx context.Context, channel string) error
+	// JoinLink joins via a meshirc:// invite link (from an invite DM; an
+	// old plain k= link is still accepted).
 	JoinLink(ctx context.Context, link string) error
 	Part(channel string) error
 	Channels() []model.Channel
-	// InviteLink returns the invite link of a joined channel.
-	InviteLink(channel string) (string, error)
-	// Invite invites target to channel. target is a nick, peer ID, age
-	// recipient ("age1…") or ID card ("meshirc://id/…").
+	// Invite invites target to channel by DM; an invite link is never
+	// returned or shown. target is a nick, peer ID or ID card
+	// ("meshirc://id/…"); a bare age recipient ("age1…") is an error.
 	//   - nick / peer ID: if the peer's age recipient is known, an addressed
 	//     invite (secret sealed with age, e=) is sent by DM; otherwise a plain
 	//     k= link is sent by DM (the DM stream is already end-to-end
-	//     encrypted). Returns link "" on success.
+	//     encrypted).
 	//   - ID card: an invite addressed to the card's age key is sent by DM
 	//     to the card's peer, connecting through the DHT if needed (about
 	//     10 s). The peer must be online; otherwise an error, nothing is
-	//     queued. Returns link "".
-	//   - age recipient: nothing is sent (no peer to send to); the addressed
-	//     link is returned for the user to pass on through any messenger.
-	Invite(ctx context.Context, target, channel string) (link string, err error)
+	//     queued.
+	Invite(ctx context.Context, target, channel string) error
 	// IDCard returns the own ID card: meshirc://id/<peerID>?age=<age1…>.
 	IDCard() string
 

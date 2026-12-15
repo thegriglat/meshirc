@@ -203,10 +203,10 @@ func TestChannels(t *testing.T) {
 	connect(t, e, a)
 	connect(t, e, b)
 
-	link, err := a.Create(ctx(t), "#secret")
-	if err != nil {
+	if err := a.Create(ctx(t), "#secret"); err != nil {
 		t.Fatal(err)
 	}
+	link := mustLink(t, a, "#secret")
 	inv, err := invite.Parse(link)
 	if err != nil || inv.Secret == "" || inv.Inviter != a.SelfID() || inv.Channel != "#secret" {
 		t.Fatalf("link %s: %+v %v", link, inv, err)
@@ -515,12 +515,11 @@ func TestDMAndInvites(t *testing.T) {
 	}
 
 	// Addressed invite by nick: alice knows bob's age key from his DM.
-	if _, err := a.Create(ctx(t), "#priv"); err != nil {
+	if err := a.Create(ctx(t), "#priv"); err != nil {
 		t.Fatal(err)
 	}
-	link, err := a.Invite(ctx(t), "bob", "#priv")
-	if err != nil || link != "" {
-		t.Fatalf("Invite = %q, %v", link, err)
+	if err := a.Invite(ctx(t), "bob", "#priv"); err != nil {
+		t.Fatal(err)
 	}
 	im := b.waitFor("invite dm", func(ev Event) bool {
 		return ev.Type == EvMessage && ev.Buffer == ab && ev.Msg != nil && ev.Msg.Kind == model.KindInvite
@@ -542,24 +541,22 @@ func TestDMAndInvites(t *testing.T) {
 	b.waitMsg("#priv", "welcome bob")
 
 	// Invite to an ID card: delivered by DM, addressed to the card's key.
-	link, err = a.Invite(ctx(t), e.IDCard(), "#priv")
-	if err != nil || link != "" {
-		t.Fatalf("Invite(IDCard) = %q, %v", link, err)
+	if err := a.Invite(ctx(t), e.IDCard(), "#priv"); err != nil {
+		t.Fatal(err)
 	}
-	link = e.waitFor("card invite", func(ev Event) bool {
+	link := e.waitFor("card invite", func(ev Event) bool {
 		return ev.Type == EvMessage && ev.Buffer == "@"+a.SelfID() && ev.Msg != nil && ev.Msg.Kind == model.KindInvite
 	}).Msg.Text
 	if !strings.Contains(link, "e=") {
 		t.Fatalf("card invite %q", link)
 	}
-	if _, err := a.Invite(ctx(t), a.IDCard(), "#priv"); err == nil {
+	if err := a.Invite(ctx(t), a.IDCard(), "#priv"); err == nil {
 		t.Fatal("invite to own card accepted")
 	}
-	if _, err := a.Invite(ctx(t), newTC(t, "frank", "").IDCard(), "#priv"); err == nil ||
+	if err := a.Invite(ctx(t), newTC(t, "frank", "").IDCard(), "#priv"); err == nil ||
 		!strings.Contains(err.Error(), "not reachable") {
 		t.Fatalf("invite to an unreachable card: %v", err)
 	}
-	// Age recipient: link returned, nothing sent.
 	if err := b.JoinLink(ctx(t), link); err == nil {
 		t.Fatal("bob opened eve's invite")
 	}
@@ -568,15 +565,12 @@ func TestDMAndInvites(t *testing.T) {
 	}
 	e.waitFor("eve joined", func(ev Event) bool { return ev.Type == EvJoined && ev.Buffer == "#priv" })
 	e.waitMsg("#priv", "welcome bob") // history catch-up
+	// A bare age key: refused, pointing to the ID card (no visible links).
 	k, _ := keys.LoadOrCreate(filepath.Join(t.TempDir(), "x.key"))
-	link, err = a.Invite(ctx(t), k.Recipient(), "#priv")
-	if err != nil || !strings.Contains(link, "e=") {
-		t.Fatalf("Invite(age) = %q, %v", link, err)
+	if err := a.Invite(ctx(t), k.Recipient(), "#priv"); err == nil || !strings.Contains(err.Error(), "ID card") {
+		t.Fatalf("Invite(age): %v", err)
 	}
-	if _, err := a.Invite(ctx(t), "age1garbage", "#priv"); err == nil {
-		t.Fatal("bad age recipient accepted")
-	}
-	if _, err := a.Invite(ctx(t), "bob", "#nope"); err == nil {
+	if err := a.Invite(ctx(t), "bob", "#nope"); err == nil {
 		t.Fatal("invite to unjoined channel accepted")
 	}
 
@@ -584,16 +578,22 @@ func TestDMAndInvites(t *testing.T) {
 	if err := a.Join(ctx(t), "#open", ""); err != nil {
 		t.Fatal(err)
 	}
-	link, err = a.Invite(ctx(t), e.IDCard(), "#open")
-	if err != nil || strings.Contains(link, "e=") || strings.Contains(link, "k=") {
-		t.Fatalf("public invite = %q, %v", link, err)
+	if err := a.Invite(ctx(t), e.IDCard(), "#open"); err != nil {
+		t.Fatal(err)
+	}
+	link = e.waitFor("public invite", func(ev Event) bool {
+		return ev.Type == EvMessage && ev.Buffer == "@"+a.SelfID() && ev.Msg != nil &&
+			ev.Msg.Kind == model.KindInvite && strings.Contains(ev.Msg.Text, "/open")
+	}).Msg.Text
+	if strings.Contains(link, "e=") || strings.Contains(link, "k=") {
+		t.Fatalf("public invite = %q", link)
 	}
 
 	// Plain invite to a peer whose age key is unknown falls back to k=.
 	if err := e.Join(ctx(t), "#eveonly", sec("zzz")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.Invite(ctx(t), b.SelfID(), "#eveonly"); err != nil {
+	if err := e.Invite(ctx(t), b.SelfID(), "#eveonly"); err != nil {
 		t.Fatal(err)
 	}
 	eb := "@" + e.SelfID()

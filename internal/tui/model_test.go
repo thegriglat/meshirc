@@ -456,12 +456,15 @@ func TestCommandsAgainstFake(t *testing.T) {
 	m.mem.hidden = true // full-width timeline: long paths are matched unwrapped
 	enter(m, "/create secretroom")
 	pump(m, fb)
-	if m.current().name != "#secretroom" || !strings.Contains(bufText(m, m.current()), "invite link:") || !strings.Contains(bufText(m, m.current()), "meshirc://join/secretroom?k=") {
-		t.Fatalf("/create: %q\n%s", m.current().name, bufText(m, m.current()))
+	if txt := bufText(m, m.current()); m.current().name != "#secretroom" ||
+		!strings.Contains(flatText(txt), "invite people: /invite nick or /invite <ID card>") ||
+		strings.Contains(txt, "meshirc://join/") {
+		t.Fatalf("/create: %q\n%s", m.current().name, txt)
 	}
-	enter(m, "/link")
-	if !strings.Contains(bufText(m, m.current()), "invite link for #secretroom") {
-		t.Fatal("/link")
+	enter(m, "/invite age1QL3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p")
+	pump(m, fb)
+	if txt := bufText(m, m.current()); !strings.Contains(flatText(txt), "use their ID card") || strings.Contains(txt, "meshirc://join/") {
+		t.Fatalf("/invite age1…:\n%s", txt)
 	}
 	enter(m, "/who")
 	if !strings.Contains(bufText(m, m.current()), "me·5e1f alice·a11c") {
@@ -569,18 +572,6 @@ func TestSanitizeAndRender(t *testing.T) {
 	}
 }
 
-// longLinkBackend returns a long addressed link from Invite.
-type longLinkBackend struct {
-	*FakeBackend
-	link   string
-	target string
-}
-
-func (b *longLinkBackend) Invite(ctx context.Context, target, channel string) (string, error) {
-	b.target = target
-	return b.link, nil
-}
-
 // linkRows finds link in the rendered lines of buf: it must start a row at
 // column 0 and continue, uninterrupted, at column 0 of the following rows.
 func linkRows(t *testing.T, m *Model, buf *buffer, link string) {
@@ -600,35 +591,6 @@ func linkRows(t *testing.T, m *Model, buf *buffer, link string) {
 		}
 	}
 	t.Fatalf("link %q not rendered contiguously:\n%s", link, bufText(m, buf))
-}
-
-func TestInviteAddressedLinkShownInFull(t *testing.T) {
-	fb := NewFakeBackend("me")
-	t.Cleanup(func() { _ = fb.Close() })
-	link := "meshirc://join/demo?k=" + strings.Repeat("Ab3", 40) + "&e=" + strings.Repeat("Zx9-", 30) + "&p=12D3KooWEnd"
-	lb := &longLinkBackend{FakeBackend: fb, link: link}
-	m := newModel(lb, false)
-	send(m, tea.WindowSizeMsg{Width: 70, Height: 30})
-	fb.SetupDemo(0)
-	pump(m, fb)
-	send(m, alt('2'))
-	if m.current().name != "#demo" {
-		t.Fatalf("current %q", m.current().name)
-	}
-	card := "meshirc://id/12D3KooWAbCdEf?age=age1QL3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p"
-	enter(m, "/invite "+card)
-	pump(m, fb)
-	if lb.target != card {
-		t.Fatalf("target mangled: %q", lb.target)
-	}
-	txt := bufText(m, m.current())
-	if !strings.Contains(flatText(txt), "only they can open it") {
-		t.Fatalf("no explanation:\n%s", txt)
-	}
-	linkRows(t, m, m.current(), link)
-	// Still whole when the pane is resized.
-	send(m, tea.WindowSizeMsg{Width: 45, Height: 30})
-	linkRows(t, m, m.current(), link)
 }
 
 func TestIDCommand(t *testing.T) {
