@@ -90,7 +90,8 @@ func (c *Client) Msg(ctx context.Context, target, text string) (string, error) {
 	return model.DMBuffer(p.String()), nil
 }
 
-// sendDM delivers a direct message and, once delivered, caches and emits it.
+// sendDM delivers a direct message and, once delivered, keeps (in memory
+// only) and emits it.
 func (c *Client) sendDM(ctx context.Context, p peer.ID, kind, text string) error {
 	if p == c.self {
 		return errors.New("cannot message yourself")
@@ -122,9 +123,7 @@ func (c *Client) sendDM(ctx context.Context, p peer.ID, kind, text string) error
 		ID: randomID(), Buffer: model.DMBuffer(ps), Author: c.selfStr, Nick: b.Nick,
 		Kind: kind, Text: text, TS: b.TS, Mine: true,
 	}
-	if _, err := c.st.AddMessage(msg); err != nil {
-		c.logf("chat: store dm: %v", err)
-	}
+	c.keepDM(msg)
 	c.openDM(ps)
 	c.emit(Event{Type: EvMessage, Buffer: msg.Buffer, Msg: &msg})
 	return nil
@@ -195,9 +194,7 @@ func (c *Client) handleDM(m node.DirectMsg) {
 		ID: randomID(), Buffer: model.DMBuffer(from), Author: from, Nick: nick,
 		Kind: b.Kind, Text: b.Text, TS: ts,
 	}
-	if _, err := c.st.AddMessage(msg); err != nil {
-		c.logf("chat: store dm: %v", err)
-	}
+	c.keepDM(msg)
 	c.openDM(from)
 	c.emit(Event{Type: EvMessage, Buffer: msg.Buffer, Msg: &msg})
 	c.afterDM(m.From, b, ts)

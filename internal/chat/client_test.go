@@ -498,6 +498,18 @@ func TestDMAndInvites(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.waitMsg(buf, "nods")
+	// DMs live in memory only: History has them, the store none.
+	for _, x := range []struct {
+		c   *tc
+		buf string
+	}{{a, buf}, {b, ab}} {
+		if h, err := x.c.History(x.buf, 0, model.Cursor{}); err != nil || len(h) != 4 {
+			t.Fatalf("%s: DM history = %d, %v", x.c.name, len(h), err)
+		}
+		if h, err := x.c.st.Messages(x.buf, 0, model.Cursor{}); err != nil || len(h) != 0 {
+			t.Fatalf("%s: %d DMs stored (%v)", x.c.name, len(h), err)
+		}
+	}
 	if _, err := b.Msg(ctx(t), "nobody", "x"); err == nil {
 		t.Fatal("unknown nick accepted")
 	}

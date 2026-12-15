@@ -57,13 +57,13 @@ func TestNoteNick(t *testing.T) {
 	if _, err := s.AddMessage(model.Message{ID: "m1", Buffer: "#x", Author: "pa", Nick: "bob", Kind: model.KindText, TS: base.Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.AddMessage(model.Message{ID: "m2", Buffer: "@pa", Author: "pa", Nick: "bob", Kind: model.KindText, TS: base}); err != nil {
+	if _, err := s.AddMessage(model.Message{ID: "m2", Buffer: "#y", Author: "pa", Nick: "bob", Kind: model.KindText, TS: base}); err != nil {
 		t.Fatal(err)
 	}
 	if ls, _ := s.LastSeen("pa"); !ls.Equal(base.Add(time.Hour)) {
 		t.Fatalf("LastSeen after message = %v", ls)
 	}
-	if b, _ := s.AuthorBuffers("pa"); !slices.Equal(b, []string{"#x", "@pa"}) {
+	if b, _ := s.AuthorBuffers("pa"); !slices.Equal(b, []string{"#x", "#y"}) {
 		t.Fatalf("AuthorBuffers = %v", b)
 	}
 }

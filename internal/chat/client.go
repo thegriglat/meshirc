@@ -126,11 +126,12 @@ type Client struct {
 	mu       sync.Mutex
 	closed   bool
 	nick     string
-	chans    map[string]*channel // key: lowercased name
-	nicks    map[string]string   // peer ID → last known nick
-	dmOpened map[string]bool     // DM buffers announced with EvDMOpened
-	away     awayState           // own and peers' away state (away.go)
-	settings map[string]string   // user settings as stored (settings.go)
+	chans    map[string]*channel        // key: lowercased name
+	nicks    map[string]string          // peer ID → last known nick
+	dmOpened map[string]bool            // DM buffers announced with EvDMOpened
+	dmHist   map[string][]model.Message // DM scrollback, memory only (dmhist.go)
+	away     awayState                  // own and peers' away state (away.go)
+	settings map[string]string          // user settings as stored (settings.go)
 
 	pp peerPrefs // ignore list and notify levels (ignore.go)
 
@@ -201,6 +202,7 @@ func New(ctx context.Context, opts Options) (*Client, error) {
 		chans:     map[string]*channel{},
 		nicks:     nicks,
 		dmOpened:  map[string]bool{},
+		dmHist:    map[string][]model.Message{},
 		fetching:  map[string]bool{},
 		fetchSem:  make(chan struct{}, 2),
 	}
@@ -349,6 +351,9 @@ func (c *Client) resolvePeer(target string) (peer.ID, error) {
 
 // History implements Backend.
 func (c *Client) History(buffer string, limit int, before model.Cursor) ([]model.Message, error) {
+	if strings.HasPrefix(buffer, "@") {
+		return c.dmHistory(buffer, limit, before), nil
+	}
 	if ch := c.channel(buffer); ch != nil {
 		buffer = ch.name
 	}

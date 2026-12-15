@@ -257,8 +257,8 @@ func TestInviteRenderAndAccept(t *testing.T) {
 	if !strings.Contains(txt, "invites you to #badboys") || strings.Contains(txt, "s3cret") {
 		t.Fatalf("invite render:\n%s", txt)
 	}
-	if n := len(m.bufferLines(dm)); n != 1 {
-		t.Fatalf("invite takes %d lines:\n%s", n, txt)
+	if n := len(m.bufferLines(dm)); n != 2 { // the verba volant header + the invite
+		t.Fatalf("invite takes %d lines:\n%s", n-1, txt)
 	}
 	enter(m, "/accept")
 	pump(m, fb)

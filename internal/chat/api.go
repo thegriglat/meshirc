@@ -152,7 +152,8 @@ type Backend interface {
 	// EvError with Xfer.State == XferFailed.
 	Get(ctx context.Context, buffer, cidOrPrefix, dir string) error
 
-	// History returns cached messages of a buffer, oldest→newest in
+	// History returns cached messages of a buffer (of a DM: this session's,
+	// kept in memory only), oldest→newest in
 	// model.Cursor order (see store.Messages for semantics of before; zero
 	// = latest).
 	History(buffer string, limit int, before model.Cursor) ([]model.Message, error)

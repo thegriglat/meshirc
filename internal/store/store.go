@@ -1,7 +1,8 @@
 // Package store is the local SQLite cache (modernc.org/sqlite, no cgo).
 // The source of truth for channel history is the Merkle-DAG log in IPFS;
 // this database can be deleted and rebuilt. It also persists settings,
-// joined channels (with secrets), known peers/nicks and mlog.State.
+// joined channels (with secrets), known peers/nicks and mlog.State. DMs
+// are never stored (they live only in chat.Client memory).
 package store
 
 import (
@@ -151,7 +152,17 @@ CREATE TABLE notify_levels (
 	`
 ALTER TABLE messages ADD COLUMN reply TEXT NOT NULL DEFAULT '';
 `,
+	// 8: DMs are not kept on disk any more (they live only while the
+	// program runs): drop the DM history older versions cached.
+	`
+DELETE FROM messages WHERE buffer LIKE '@%';
+`,
 }
+
+// dmPurge is the user_version from which on no DM history is stored; a
+// database upgraded across it is vacuumed so the deleted DMs do not linger
+// in free pages.
+const dmPurge = 8
 
 // Store is safe for concurrent use.
 type Store struct {
@@ -187,38 +198,46 @@ func Open(path string) (*Store, error) {
 	db.SetConnMaxIdleTime(0)
 
 	s := &Store{db: db}
-	if err := s.migrate(); err != nil {
+	from, err := s.migrate()
+	if err != nil {
 		db.Close()
 		return nil, err
+	}
+	if from > 0 && from < dmPurge {
+		if _, err := db.Exec(`VACUUM`); err != nil {
+			db.Close()
+			return nil, fmt.Errorf("store: vacuum: %w", err)
+		}
 	}
 	return s, nil
 }
 
-func (s *Store) migrate() error {
+// migrate upgrades the schema; returns the user_version it started from.
+func (s *Store) migrate() (int, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
-		return fmt.Errorf("store: migrate: %w", err)
+		return 0, fmt.Errorf("store: migrate: %w", err)
 	}
 	defer tx.Rollback()
 	var v int
 	if err := tx.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
-		return fmt.Errorf("store: read user_version: %w", err)
+		return 0, fmt.Errorf("store: read user_version: %w", err)
 	}
 	if v > len(migrations) {
-		return fmt.Errorf("store: database schema version %d is newer than supported %d", v, len(migrations))
+		return 0, fmt.Errorf("store: database schema version %d is newer than supported %d", v, len(migrations))
 	}
 	if v == len(migrations) {
-		return nil
+		return v, nil
 	}
 	for i := v; i < len(migrations); i++ {
 		if _, err := tx.Exec(migrations[i]); err != nil {
-			return fmt.Errorf("store: migration %d: %w", i+1, err)
+			return 0, fmt.Errorf("store: migration %d: %w", i+1, err)
 		}
 	}
 	if _, err := tx.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, len(migrations))); err != nil {
-		return fmt.Errorf("store: set user_version: %w", err)
+		return 0, fmt.Errorf("store: set user_version: %w", err)
 	}
-	return tx.Commit()
+	return v, tx.Commit()
 }
 
 func (s *Store) Close() error { return s.db.Close() }
