@@ -457,13 +457,13 @@ func TestCommandsAgainstFake(t *testing.T) {
 	enter(m, "/create secretroom")
 	pump(m, fb)
 	if txt := bufText(m, m.current()); m.current().name != "#secretroom" ||
-		!strings.Contains(flatText(txt), "invite people: /invite nick or /invite <ID card>") ||
+		!strings.Contains(flatText(txt), "invite people: /invite nick or /invite <peer ID>") ||
 		strings.Contains(txt, "meshirc://join/") {
 		t.Fatalf("/create: %q\n%s", m.current().name, txt)
 	}
 	enter(m, "/invite age1QL3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p")
 	pump(m, fb)
-	if txt := bufText(m, m.current()); !strings.Contains(flatText(txt), "use their ID card") || strings.Contains(txt, "meshirc://join/") {
+	if txt := bufText(m, m.current()); !strings.Contains(flatText(txt), "use their peer ID") || strings.Contains(txt, "meshirc://join/") {
 		t.Fatalf("/invite age1…:\n%s", txt)
 	}
 	enter(m, "/who")
@@ -598,10 +598,10 @@ func TestIDCommand(t *testing.T) {
 	enter(m, "/id")
 	pump(m, fb)
 	txt := bufText(m, m.current())
-	if !strings.Contains(txt, "share this so others can") || !strings.Contains(txt, "/invite you") {
+	if !strings.Contains(txt, "your peer ID") || !strings.Contains(txt, "/invite <this ID>") {
 		t.Fatalf("no explanation:\n%s", txt)
 	}
-	linkRows(t, m, m.current(), fb.IDCard())
+	linkRows(t, m, m.current(), fb.SelfID())
 	enter(m, "/id x")
 	if !strings.Contains(bufText(m, m.current()), "usage: /id") {
 		t.Fatalf("/id x:\n%s", bufText(m, m.current()))

@@ -286,7 +286,7 @@ func TestRekeyExclusion(t *testing.T) {
 	d := newTC(t, "dave", "")
 	connect(t, d, a)
 	connect(t, d, b)
-	if err := a.Invite(ctx(t), d.IDCard(), "#club"); err != nil { // addressed (e=) DM
+	if err := a.Invite(ctx(t), d.SelfID(), "#club"); err != nil { // k= DM (dave's age key unknown)
 		t.Fatal(err)
 	}
 	sealed := d.waitFor("invite", func(ev Event) bool {

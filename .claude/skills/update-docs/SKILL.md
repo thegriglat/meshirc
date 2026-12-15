@@ -28,7 +28,7 @@ Keep it short and scannable; it is the first thing a tester reads. Sections, in 
 2. **Install**: release binaries; `go install github.com/thegriglat/meshirc/cmd/meshirc@latest`
    (Go version from `go.mod`); `make build` from a checkout.
 3. **Run**: `meshirc --nick name`; data dir, downloads dir, art dir; the useful flags (table).
-4. **Inviting a friend**: `/create`, links, `/invite`, `/accept`, ID cards.
+4. **Inviting a friend**: `/create`, links, `/invite` (nick or peer ID from `/id`), `/accept`.
 5. **Commands**: one compact table generated from `cmdtable.go` (command, syntax, what it does).
    Group: channels, messages, people, files, fun (`/art`), settings, misc.
 6. **Keys and mouse**.

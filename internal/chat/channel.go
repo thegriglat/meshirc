@@ -14,7 +14,6 @@ import (
 
 	"github.com/thegriglat/meshirc/internal/crypto"
 	"github.com/thegriglat/meshirc/internal/invite"
-	"github.com/thegriglat/meshirc/internal/keys"
 	"github.com/thegriglat/meshirc/internal/mlog"
 	"github.com/thegriglat/meshirc/internal/model"
 	"github.com/thegriglat/meshirc/internal/node"
@@ -263,8 +262,8 @@ func (c *Client) Create(ctx context.Context, channel string) error {
 // JoinLink implements Backend.
 func (c *Client) JoinLink(ctx context.Context, link string) error {
 	link = strings.TrimSpace(link)
-	if strings.HasPrefix(link, keys.IDCardPrefix) {
-		return errors.New("that is an ID card, not an invite: use /invite or /msg with it")
+	if strings.HasPrefix(link, OldIDCardPrefix) {
+		return errors.New("that is a peer ID, not an invite: use /invite or /msg with it")
 	}
 	inv, err := invite.Parse(link)
 	if err != nil {

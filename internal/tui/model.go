@@ -11,7 +11,6 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/thegriglat/meshirc/internal/chat"
-	"github.com/thegriglat/meshirc/internal/keys"
 	"github.com/thegriglat/meshirc/internal/model"
 )
 
@@ -931,7 +930,7 @@ func (m *Model) execute(c Command) tea.Cmd {
 			}
 			return openMsg{buffer: c.Channel, focus: true,
 				text: "created private channel " + c.Channel +
-					"; invite people: /invite nick or /invite <ID card>"}, nil
+					"; invite people: /invite nick or /invite <peer ID>"}, nil
 		})
 
 	case CmdPart:
@@ -1023,8 +1022,7 @@ func (m *Model) execute(c Command) tea.Cmd {
 		})
 
 	case CmdID:
-		m.addLineLink(here, itemNotice, "your ID card — share this so others can "+
-			"/invite you with an addressed link (only you can open it):", b.IDCard())
+		m.addLineLink(here, itemNotice, "your peer ID; others invite you with: /invite <this ID>", b.SelfID())
 		return nil
 
 	case CmdPeers:
@@ -1085,12 +1083,12 @@ type syntheticEvent struct{ ev chat.Event }
 
 func eventMsgNoRearm(ev chat.Event) tea.Msg { return syntheticEvent{ev} }
 
-// inviteeName is how an /invite target is shown: an ID card as the nick of
-// its peer ("peer·abcd" if unknown), anything else as typed.
+// inviteeName is how an /invite target is shown: a peer ID (or an old
+// meshirc://id/ card) as the nick of its peer ("peer·abcd" if unknown),
+// anything else as typed.
 func (m *Model) inviteeName(target string) string {
-	card, ok := strings.CutPrefix(target, keys.IDCardPrefix)
-	pid, _, _ := strings.Cut(card, "?")
-	if !ok || pid == "" {
+	pid := chat.OldIDCardPeer(target)
+	if !strings.HasPrefix(pid, "12D3KooW") { // meshirc peer IDs are Ed25519
 		return target
 	}
 	nick := stripShort(m.b.NickOf(pid))

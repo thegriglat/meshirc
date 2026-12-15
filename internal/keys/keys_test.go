@@ -1,28 +1,11 @@
 package keys
 
 import (
-	"crypto/rand"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	lcrypto "github.com/libp2p/go-libp2p/core/crypto"
-	"github.com/libp2p/go-libp2p/core/peer"
 )
-
-func testPeerID(t *testing.T) string {
-	t.Helper()
-	_, pub, err := lcrypto.GenerateEd25519Key(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	id, err := peer.IDFromPublicKey(pub)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return id.String()
-}
 
 func TestLoadOrCreatePersists(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sub", "age.key")
@@ -120,32 +103,6 @@ func TestValidRecipient(t *testing.T) {
 	} {
 		if got := ValidRecipient(s); got != want {
 			t.Errorf("ValidRecipient(%q) = %v", s, got)
-		}
-	}
-}
-
-func TestIDCard(t *testing.T) {
-	id, _ := LoadOrCreate(filepath.Join(t.TempDir(), "k"))
-	pid := testPeerID(t)
-	card := IDCard(pid, id.Recipient())
-	if card != "meshirc://id/"+pid+"?age="+id.Recipient() {
-		t.Fatalf("card = %s", card)
-	}
-	p, r, err := ParseIDCard("  " + card + " ")
-	if err != nil || p != pid || r != id.Recipient() {
-		t.Fatalf("ParseIDCard = %q %q %v", p, r, err)
-	}
-	bad := []string{
-		"",
-		"meshirc://join/x?age=" + id.Recipient(),
-		"meshirc://id/notapeer?age=" + id.Recipient(),
-		"meshirc://id/" + pid,
-		"meshirc://id/" + pid + "?age=age1bogus",
-		"http://id/" + pid + "?age=" + id.Recipient(),
-	}
-	for _, s := range bad {
-		if _, _, err := ParseIDCard(s); err == nil {
-			t.Errorf("ParseIDCard(%q) accepted", s)
 		}
 	}
 }

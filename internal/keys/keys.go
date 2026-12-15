@@ -9,17 +9,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"filippo.io/age"
-	"github.com/libp2p/go-libp2p/core/peer"
 )
-
-// IDCardPrefix is the prefix of ID cards.
-const IDCardPrefix = "meshirc://id/"
 
 // maxSecretLen bounds what OpenSecret accepts (channel secrets are short).
 const maxSecretLen = 4 << 10
@@ -142,33 +137,4 @@ func SealSecret(recipient, secret string) (string, error) {
 func ValidRecipient(s string) bool {
 	_, err := age.ParseX25519Recipient(s)
 	return err == nil
-}
-
-// IDCard renders meshirc://id/<peerID>?age=<recipient>.
-func IDCard(peerID, recipient string) string {
-	return IDCardPrefix + peerID + "?age=" + url.QueryEscape(recipient)
-}
-
-// ParseIDCard parses an ID card, validating the peer ID and recipient.
-func ParseIDCard(s string) (peerID, recipient string, err error) {
-	u, err := url.Parse(strings.TrimSpace(s))
-	if err != nil {
-		return "", "", fmt.Errorf("keys: id card: %w", err)
-	}
-	if u.Scheme != "meshirc" || u.Host != "id" || u.Opaque != "" || u.User != nil {
-		return "", "", errors.New("keys: not a meshirc://id/ card")
-	}
-	peerID = strings.TrimPrefix(u.Path, "/")
-	if _, err := peer.Decode(peerID); err != nil {
-		return "", "", fmt.Errorf("keys: id card: bad peer ID: %w", err)
-	}
-	q, err := url.ParseQuery(u.RawQuery)
-	if err != nil {
-		return "", "", fmt.Errorf("keys: id card: %w", err)
-	}
-	recipient = q.Get("age")
-	if !ValidRecipient(recipient) {
-		return "", "", errors.New("keys: id card: bad or missing age recipient")
-	}
-	return peerID, recipient, nil
 }

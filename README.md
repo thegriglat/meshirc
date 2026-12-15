@@ -49,7 +49,7 @@ A message sent to an empty channel is kept and marked "(no peers yet, will sync)
 |---|---|
 | Create a private channel | `/create #friends` |
 | Invite someone you already share a channel with | `/invite nick #friends` sends an invite by DM; they `/accept` or click it |
-| Invite a stranger | they run `/id` and send you their ID card `meshirc://id/<peerID>?age=age1…` (public, safe to send anywhere); while they are online you run `/invite <card> #friends`, and the invite arrives in their meshirc DMs |
+| Invite a stranger | they run `/id` and send you their peer ID (public, safe to send anywhere); you run `/invite <peer ID> #friends` while they are online, and the invite arrives in their meshirc DMs |
 
 Invites travel only by meshirc DM, so the invitee must be online at that moment. An invite is
 addressed to the invitee's key (`e=`): only they can open it. meshirc never shows an invite
@@ -70,7 +70,7 @@ and paths. `/help` prints the same list.
 | `/leave [#chan]` | leave a channel |
 | `/topic [text \| -]` | show or set the channel topic; `-` removes it |
 | `/who [#chan]`, `/names` | who is in a channel |
-| `/invite nick\|meshirc://id/… [#chan]` | send an invite by DM (to an ID card: they must be online now) |
+| `/invite nick\|peerID [#chan]` | send an invite by DM (they must be online now) |
 | `/accept [#chan]` | accept the newest invite (or the one to `#chan`) |
 | `/rekey [#chan] [nick…]` | new channel key; the listed members are left out |
 | **Messages** | |
@@ -87,7 +87,7 @@ and paths. `/help` prints the same list.
 | `/unignore nick\|peerID` | show an ignored peer again (history comes back) |
 | `/away [text]`, `/back` | mark yourself away / back |
 | `/ping [nick]` | round-trip time to a peer (in a DM: that peer) |
-| `/id` | show your ID card (for others' `/invite`) |
+| `/id` | show your peer ID (for others' `/invite`) |
 | **Files** | |
 | `/share path...` | share files to the current channel (or drop files on the terminal) |
 | `/get [N\|cid] [dir]` | download file N of this buffer (default: the newest) |
